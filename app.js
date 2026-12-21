@@ -4322,10 +4322,12 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
   function applyStorageNote() {
     var f = document.getElementById('footerStorage');
     if (!f) return;
-    var cloud = !!(window.Cloud && Cloud.isEnabled() && Cloud.isLoggedIn());
-    f.textContent = cloud
-      ? 'البيانات محفوظة على السيرفر وتظهر من أي جهاز'
-      : 'البيانات محفوظة على هذا الجهاز';
+    var enabled = !!(window.Cloud && Cloud.isEnabled());
+    var logged = !!(window.Cloud && Cloud.isLoggedIn());
+    f.textContent = !enabled
+      ? 'البيانات محفوظة على هذا الجهاز'
+      : (logged ? 'البيانات محفوظة على السيرفر وتظهر من أي جهاز'
+                : 'بيانات الأكاديمية محفوظة على السيرفر — سجّلي الدخول');
   }
 
   function start() {
@@ -4356,4 +4358,4 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
 })();
 
 
-/* build-marker: edara-final-2026-12-22 */
+/* build-marker: edara-footer-2026-12-22 */
