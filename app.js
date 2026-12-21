@@ -3685,9 +3685,13 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
   }
 
   function logout() {
-    if (state.token) request('/api/logout', { method: 'POST' }).catch(function () {});
+    var t = state.token;
     clearSession();
-    location.reload();
+    try { App.setDB(App.blank()); App.saveLocalOnly(); } catch (e) {}
+    var done = function () { location.reload(); };
+    if (!t) { done(); return; }
+    var call = request('/api/logout', { method: 'POST' }, 0);
+    Promise.race([call, new Promise(function (r) { setTimeout(r, 1500); })]).then(done, done);
   }
 
   /* ---------- مزامنة ---------- */
