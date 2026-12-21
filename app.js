@@ -13,7 +13,11 @@
   function blank() {
     return {
       version: 1, students: [], teachers: [], groups: [], attendance: [],
-      teacherEvals: [], studentEvals: [], payments: [], seeded: false
+      teacherEvals: [], studentEvals: [], payments: [], seeded: false,
+      settings: {
+        academyName: 'أكاديمية المتقن',
+        subjects: ['اللغة العربية لغير الناطقين', 'نور البيان ومهارات القراءة', 'القرآن والتجويد', 'العلوم الشرعية', 'شرح مناهج المدرسة', 'العامية المصرية']
+      }
     };
   }
 
@@ -23,6 +27,8 @@
       if (!raw) return blank();
       var d = JSON.parse(raw);
       if (!d || typeof d !== 'object') return blank();
+      if (!d.settings || typeof d.settings !== 'object') d.settings = blank().settings;
+      if (!Array.isArray(d.settings.subjects) || !d.settings.subjects.length) d.settings.subjects = blank().settings.subjects;
       var b = blank();
       for (var k in b) if (!(k in d)) d[k] = b[k];
       ['students','teachers','groups','attendance','teacherEvals','studentEvals','payments'].forEach(function (k) {
@@ -160,6 +166,10 @@
   function teacherById(id) { return DB.teachers.filter(function (t) { return t.id === id; })[0] || null; }
   function teacherName(id) { var t = teacherById(id); return t ? t.name : '—'; }
   function activeStudents() { return DB.students.filter(function (s) { return s.status !== 'done'; }); }
+  function settings() { return DB.settings || blank().settings; }
+  function subjects() { return settings().subjects || []; }
+  function academyName() { return settings().academyName || 'نظام إدارة الأكاديمية'; }
+  function modeLabel(m) { return m === 'inperson' ? 'حضوري' : (m === 'online' ? 'أونلاين' : '—'); }
   function groupById(id) { return DB.groups.filter(function (g) { return g.id === id; })[0] || null; }
   function groupName(id) { var g = groupById(id); return g ? g.name : 'بدون مجموعة'; }
   function studentsOfGroup(gid) {
@@ -344,6 +354,7 @@
     prettyDate: prettyDate, addDays: addDays, monthDays: monthDays,
     studentById: studentById, teacherById: teacherById, teacherName: teacherName,
     activeStudents: activeStudents, attendanceFor: attendanceFor,
+    settings: settings, subjects: subjects, academyName: academyName, modeLabel: modeLabel,
     groupById: groupById, groupName: groupName, studentsOfGroup: studentsOfGroup,
     groupsOfTeacher: groupsOfTeacher, toMin: toMin, fmtTime: fmtTime, conflicts: conflicts,
     paymentsOfStudent: paymentsOfStudent, isPaid: isPaid, overdueMonths: overdueMonths,
@@ -535,7 +546,9 @@
           '<div class="row-main"><div style="min-width:0">' +
           '<div class="row-title">' + App.esc(s.name) + '</div>' +
           '<div class="row-meta">' +
+            (s.subject ? '<span>' + App.esc(s.subject) + '</span>' : '') +
             (s.level ? '<span>' + App.esc(s.level) + '</span>' : '') +
+            '<span>' + App.esc(App.modeLabel(s.mode)) + '</span>' +
             '<span>' + App.esc(App.groupName(s.groupId)) + '</span>' +
             '<span>' + App.esc(App.teacherName(s.teacherId)) + '</span>' +
             (s.age ? '<span>' + App.esc(s.age) + ' سنة</span>' : '') +
@@ -592,7 +605,7 @@
   function form(s) {
     var DB = App.DB();
     var isNew = !s;
-    s = s || { status: 'active', startMonth: App.thisMonth(), fee: '' };
+    s = s || { status: 'active', startMonth: App.thisMonth(), fee: '', mode: 'online' };
     var teachers = DB.teachers.slice();
     var groups = DB.groups.slice();
 
@@ -606,6 +619,11 @@
           '<input class="input" id="fLevel" list="levelsList" value="' + App.esc(s.level || '') + '" placeholder="مثال: المستوى الثاني">' +
           '<datalist id="levelsList">' + ['تمهيدي','المستوى الأول','المستوى الثاني','المستوى الثالث','المستوى الرابع','المستوى الخامس'].map(function (v) { return '<option value="' + v + '">'; }).join('') + '</datalist></div>' +
       '</div>' +
+      '<div class="field"><label for="fSubject">المجال / المادة</label>' +
+        '<select class="select" id="fSubject"><option value="">غير محدد</option>' +
+        App.subjects().map(function (sj) {
+          return '<option value="' + App.esc(sj) + '"' + (s.subject === sj ? ' selected' : '') + '>' + App.esc(sj) + '</option>';
+        }).join('') + '</select></div>' +
       '<div class="grid-2">' +
         '<div class="field"><label for="fGroup">المجموعة</label>' +
           '<select class="select" id="fGroup"><option value="">بدون مجموعة</option>' +
@@ -617,6 +635,15 @@
           teachers.map(function (t) {
             return '<option value="' + t.id + '"' + (s.teacherId === t.id ? ' selected' : '') + '>' + App.esc(t.name) + '</option>';
           }).join('') + '</select></div>' +
+      '</div>' +
+      '<div class="grid-2">' +
+        '<div class="field"><label for="fMode">نوع الحصة</label>' +
+          '<select class="select" id="fMode">' +
+            '<option value="online"' + (s.mode === 'online' ? ' selected' : '') + '>أونلاين</option>' +
+            '<option value="inperson"' + (s.mode === 'inperson' ? ' selected' : '') + '>حضوري (بيت الطالب)</option>' +
+          '</select></div>' +
+        '<div class="field"><label for="fAddr">العنوان (لو حضوري)</label>' +
+          '<input class="input" id="fAddr" value="' + App.esc(s.address || '') + '" placeholder="المنطقة / العنوان"></div>' +
       '</div>' +
       '<div class="grid-2">' +
         '<div class="field"><label for="fStatus">الحالة</label>' +
@@ -664,6 +691,9 @@
       rec.name = name;
       rec.age = root.querySelector('#fAge').value.trim();
       rec.level = root.querySelector('#fLevel').value.trim();
+      rec.subject = root.querySelector('#fSubject').value || '';
+      rec.mode = root.querySelector('#fMode').value || 'online';
+      rec.address = root.querySelector('#fAddr').value.trim();
       rec.groupId = gSel.value || '';
       rec.teacherId = tSel.value || '';
       rec.status = root.querySelector('#fStatus').value;
@@ -705,7 +735,9 @@
             (t.phone ? '<span dir="ltr">' + App.esc(t.phone) + '</span>' : '<span>بدون رقم</span>') +
             '<span>' + App.esc(App.daysLabel(t.days)) + '</span>' +
             (t.load ? '<span>النصاب ' + App.esc(t.load) + ' حصة</span>' : '') +
+            ((t.modes || []).length ? '<span>' + t.modes.map(function (m) { return App.modeLabel(m); }).join(' / ') + '</span>' : '') +
           '</div>' +
+          ((t.subjects || []).length ? '<div class="row-meta" style="margin-top:2px"><span>' + t.subjects.map(function (x) { return App.esc(x); }).join(' · ') + '</span></div>' : '') +
           '<div style="margin-top:6px">' + App.teacherStatusChip(t.status) +
             ' <span class="tag">' + gs.length + ' مجموعة</span>' +
             ' <span class="tag">' + students.length + ' طالب</span></div>' +
@@ -754,6 +786,15 @@
         '<div class="field"><label for="tLoad">النصاب الأسبوعي (حصص)</label>' +
           '<input class="input" id="tLoad" type="number" inputmode="numeric" min="0" value="' + App.esc(t.load || '') + '" placeholder="مثال: 12"></div>' +
       '</div>' +
+      '<div class="field"><label>التخصصات (أكتر من واحدة)</label><div class="days-check" id="tSubj">' +
+        App.subjects().map(function (sj) {
+          return '<label><input type="checkbox" value="' + App.esc(sj) + '"' +
+            ((t.subjects || []).indexOf(sj) > -1 ? ' checked' : '') + '><span>' + App.esc(sj) + '</span></label>';
+        }).join('') + '</div></div>' +
+      '<div class="field"><label>نوع الحصص اللي تقدر تعملها</label><div class="days-check" id="tModes">' +
+        '<label><input type="checkbox" value="online"' + ((t.modes || []).indexOf('online') > -1 || !(t.modes || []).length ? ' checked' : '') + '><span>أونلاين</span></label>' +
+        '<label><input type="checkbox" value="inperson"' + ((t.modes || []).indexOf('inperson') > -1 ? ' checked' : '') + '><span>حضوري (بيت الطالب)</span></label>' +
+        '</div></div>' +
       '<div class="field"><label>أيام العمل</label><div class="days-check" id="tDays">' +
         App.DAYS.map(function (d) {
           return '<label><input type="checkbox" value="' + d.k + '"' +
@@ -785,6 +826,8 @@
       rec.phone = root.querySelector('#tPhone').value.trim();
       rec.load = root.querySelector('#tLoad').value.trim();
       rec.days = Array.prototype.slice.call(root.querySelectorAll('#tDays input:checked')).map(function (i) { return i.value; });
+      rec.subjects = Array.prototype.slice.call(root.querySelectorAll('#tSubj input:checked')).map(function (i) { return i.value; });
+      rec.modes = Array.prototype.slice.call(root.querySelectorAll('#tModes input:checked')).map(function (i) { return i.value; });
       rec.status = root.querySelector('#tStatus').value;
       rec.notes = root.querySelector('#tNotes').value.trim();
       rec.sample = false;
@@ -966,7 +1009,7 @@
 (function () {
   'use strict';
 
-  var state = { date: App.todayISO(), group: 'all' };
+  var state = { date: App.todayISO(), group: 'all', mode: 'online', address: '' };
 
   App.ROUTES.attendance = function (root) {
     var DB = App.DB();
@@ -986,7 +1029,7 @@
     var present = students.filter(function (s) { return att[s.id] && att[s.id].status === 'present'; });
 
     var html = '<div class="page-head"><div><div class="page-title">الحضور والغياب</div>' +
-      '<div class="page-sub">' + App.prettyDate(date) + ' · اتسجل ' + marked.length + ' من ' + students.length + '</div></div></div>';
+      '<div class="page-sub">' + App.prettyDate(date) + ' · ' + App.modeLabel(state.mode) + ' · اتسجل ' + marked.length + ' من ' + students.length + '</div></div></div>';
 
     html += '<div class="card" style="margin-bottom:12px">' +
       '<div class="month-pick" style="margin-bottom:0">' +
@@ -995,7 +1038,16 @@
           '<div class="mini">' + (date === App.todayISO() ? 'النهاردة' : '<button class="btn-ghost" id="todayBtn" style="border:0;background:none;color:#1b4477;font-size:12px;font-weight:600;padding:0">رجوع للنهاردة</button>') + '</div></div>' +
         '<button class="btn btn-sm" id="nextDay">اليوم التالي ›</button>' +
       '</div>' +
-      '<input class="input" id="datePick" type="date" value="' + date + '" style="margin-top:10px"></div>';
+      '<input class="input" id="datePick" type="date" value="' + date + '" style="margin-top:10px">' +
+      '<div class="grid-2" style="margin-top:10px">' +
+        '<div class="field" style="margin:0"><label for="sessMode">نوع الجلسة</label>' +
+          '<select class="select" id="sessMode">' +
+            '<option value="online"' + (state.mode === 'online' ? ' selected' : '') + '>أونلاين</option>' +
+            '<option value="inperson"' + (state.mode === 'inperson' ? ' selected' : '') + '>حضوري (بيت الطالب)</option>' +
+          '</select></div>' +
+        '<div class="field" style="margin:0"><label for="sessAddr">العنوان (لو حضوري)</label>' +
+          '<input class="input" id="sessAddr" value="' + App.esc(state.address || '') + '" placeholder="اختياري"></div>' +
+      '</div></div>';
 
     if (DB.groups.length) {
       html += '<div class="filters" id="gFilters">' +
@@ -1047,6 +1099,19 @@
 
     root.innerHTML = html;
 
+    var sm = root.querySelector('#sessMode'), sa = root.querySelector('#sessAddr');
+    sm.addEventListener('change', function () {
+      state.mode = sm.value;
+      var DBx = App.DB();
+      DBx.attendance.forEach(function (a) { if (a.date === date) { a.mode = state.mode; a.address = state.address; } });
+      App.save(); App.rerender();
+    });
+    sa.addEventListener('change', function () {
+      state.address = sa.value.trim();
+      var DBx = App.DB();
+      DBx.attendance.forEach(function (a) { if (a.date === date) { a.mode = state.mode; a.address = state.address; } });
+      App.save(); App.toast('تم حفظ العنوان');
+    });
     root.querySelector('#prevDay').addEventListener('click', function () { state.date = App.addDays(state.date, -1); App.rerender(); });
     root.querySelector('#nextDay').addEventListener('click', function () { state.date = App.addDays(state.date, 1); App.rerender(); });
     root.querySelector('#datePick').addEventListener('change', function (e) {
@@ -1088,7 +1153,8 @@
       var s = App.studentById(sid);
       DB.attendance.push({
         id: App.uid('at'), date: date, studentId: sid,
-        groupId: s ? s.groupId : '', status: status, at: new Date().toISOString()
+        groupId: s ? s.groupId : '', status: status, mode: state.mode, address: state.address,
+        at: new Date().toISOString()
       });
     }
     App.save();
@@ -1620,16 +1686,16 @@
     var headers = [], rows = [];
 
     if (kind === 'students') {
-      headers = ['الاسم', 'السن', 'المستوى', 'المجموعة', 'المعلمة', 'الحالة', 'هاتف ولي الأمر', 'الاشتراك الشهري', 'بداية الاشتراك', 'ملاحظات'];
+      headers = ['الاسم', 'السن', 'المجال', 'المستوى', 'نوع الحصة', 'العنوان', 'المجموعة', 'المعلمة', 'الحالة', 'هاتف ولي الأمر', 'الاشتراك الشهري', 'بداية الاشتراك', 'ملاحظات'];
       rows = DB.students.map(function (s) {
-        return [s.name, s.age || '', s.level || '', App.groupName(s.groupId), App.teacherName(s.teacherId),
+        return [s.name, s.age || '', s.subject || '', s.level || '', App.modeLabel(s.mode), s.address || '', App.groupName(s.groupId), App.teacherName(s.teacherId),
           s.status === 'active' ? 'منتظم' : s.status === 'paused' ? 'متوقف' : 'مكتمل',
           s.guardian || '', s.fee || '', s.startMonth || '', s.notes || ''];
       });
     } else if (kind === 'teachers') {
-      headers = ['الاسم', 'الهاتف', 'أيام العمل', 'النصاب الأسبوعي', 'الحالة', 'عدد المجموعات', 'عدد الطلاب', 'ملاحظات'];
+      headers = ['الاسم', 'الهاتف', 'التخصصات', 'نوع الحصص', 'أيام العمل', 'النصاب الأسبوعي', 'الحالة', 'عدد المجموعات', 'عدد الطلاب', 'ملاحظات'];
       rows = DB.teachers.map(function (t) {
-        return [t.name, t.phone || '', App.daysLabel(t.days), t.load || '',
+        return [t.name, t.phone || '', (t.subjects || []).join(' · '), (t.modes || []).map(function (m) { return App.modeLabel(m); }).join(' / '), App.daysLabel(t.days), t.load || '',
           t.status === 'active' ? 'نشطة' : 'موقوفة',
           App.groupsOfTeacher(t.id).length,
           DB.students.filter(function (s) { return s.teacherId === t.id && s.status === 'active'; }).length,
@@ -1644,12 +1710,12 @@
           g.status === 'off' ? 'موقوفة' : 'شغّالة'];
       });
     } else if (kind === 'attendance') {
-      headers = ['التاريخ', 'اليوم', 'الطالب', 'المجموعة', 'المعلمة', 'الحالة'];
+      headers = ['التاريخ', 'اليوم', 'نوع الجلسة', 'العنوان', 'الطالب', 'المجموعة', 'المعلمة', 'الحالة'];
       rows = DB.attendance.filter(function (a) { return App.monthOf(a.date) === m; })
         .sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); })
         .map(function (a) {
           var s = App.studentById(a.studentId);
-          return [a.date, App.prettyDate(a.date), s ? s.name : '—', s ? App.groupName(s.groupId) : '—',
+          return [a.date, App.prettyDate(a.date), App.modeLabel(a.mode || 'online'), a.address || '', s ? s.name : '—', s ? App.groupName(s.groupId) : '—',
             s ? App.teacherName(s.teacherId) : '—',
             a.status === 'present' ? 'حاضر' : a.status === 'absent' ? 'غائب' : 'متأخر'];
         });
@@ -1747,6 +1813,58 @@
 
   App.reportState = state;
 })();
+/* ============ الإعدادات ============ */
+(function () {
+  'use strict';
+
+  App.ROUTES.settings = function (root) {
+    var st = App.settings();
+
+    var html = '<div class="page-head"><div><div class="page-title">الإعدادات</div>' +
+      '<div class="page-sub">اسم الأكاديمية والمجالات الدراسية</div></div></div>';
+
+    html += '<div class="card" style="margin-bottom:12px">' +
+      '<div class="field" style="margin-bottom:0"><label for="setName">اسم الأكاديمية</label>' +
+      '<input class="input" id="setName" value="' + App.esc(st.academyName || '') + '" placeholder="اسم الأكاديمية">' +
+      '<div class="mini" style="margin-top:6px">بيظهر في عنوان النظام فوق.</div></div></div>';
+
+    html += '<div class="card" style="margin-bottom:12px"><div class="section-title" style="margin-bottom:10px">المجالات والمواد</div>' +
+      '<div id="subjList">' + (st.subjects || []).map(function (sj, i) {
+        return '<div class="kv"><span>' + App.esc(sj) + '</span>' +
+          '<button class="icon-btn danger" data-del-subj="' + i + '" aria-label="حذف">🗑</button></div>';
+      }).join('') + '</div>' +
+      '<div style="display:flex;gap:8px;margin-top:12px">' +
+        '<input class="input" id="newSubj" placeholder="أضيفي مجال جديد" style="flex:1">' +
+        '<button class="btn" id="addSubj">إضافة</button></div>' +
+      '<div class="mini" style="margin-top:8px">أي أكاديمية تقدر تعدّل المجالات دي وتستخدم النظام.</div></div>';
+
+    html += '<div class="card"><button class="btn btn-primary btn-block" id="saveSettings">حفظ الإعدادات</button></div>';
+
+    root.innerHTML = html;
+
+    root.querySelectorAll('[data-del-subj]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var i = Number(b.getAttribute('data-del-subj'));
+        var DB2 = App.DB();
+        DB2.settings.subjects.splice(i, 1);
+        App.save(); App.rerender(); App.toast('تم حذف المجال');
+      });
+    });
+    root.querySelector('#addSubj').addEventListener('click', function () {
+      var v = root.querySelector('#newSubj').value.trim();
+      if (!v) { App.toast('اكتبي اسم المجال'); return; }
+      var DB2 = App.DB();
+      if (DB2.settings.subjects.indexOf(v) > -1) { App.toast('المجال موجود بالفعل'); return; }
+      DB2.settings.subjects.push(v);
+      App.save(); App.rerender(); App.toast('تمت الإضافة');
+    });
+    root.querySelector('#saveSettings').addEventListener('click', function () {
+      var DB2 = App.DB();
+      DB2.settings.academyName = root.querySelector('#setName').value.trim() || 'نظام إدارة الأكاديمية';
+      App.save(); App.rerender(); App.toast('تم حفظ الإعدادات');
+    });
+  };
+})();
 /* ============ بدء التشغيل + الأمثلة ============ */
 (function () {
   'use strict';
@@ -1773,7 +1891,12 @@
     App.save();
   }
 
+  function applyBrand() {
+    var el = document.getElementById('brandTitle');
+    if (el) el.textContent = App.academyName();
+  }
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { seed(); App.boot(); });
-  } else { seed(); App.boot(); }
+    document.addEventListener('DOMContentLoaded', function () { seed(); applyBrand(); App.boot(); });
+  } else { seed(); applyBrand(); App.boot(); }
 })();
