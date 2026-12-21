@@ -9,7 +9,8 @@ const TABLES = [
   'parentLogs', 'certificates', 'dismissedAlerts', 'deletions'
 ];
 
-const BUILD_ID = 'edara-2026-12-22-0110-94c2b57';
+
+const BUILD_ID = 'edara-2026-12-22-0133-5075244';
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users (
@@ -497,6 +498,10 @@ export default {
         }
         const existing = await env.DB.prepare('SELECT * FROM users WHERE username = ?').bind(username).first();
         if (existing) {
+          /* ممنوع تغيير دور حسابك إنتي — يمنع فقدان صلاحيات المالكة بالغلط */
+          if (existing.id === user.id && role !== existing.role) {
+            return json({ error: 'cannot_change_own_role', current: existing.role }, 400, origin);
+          }
           let passHash = existing.pass_hash;
           if (body.password) {
             if (String(body.password).length < 8) return json({ error: 'weak_password' }, 400, origin);
