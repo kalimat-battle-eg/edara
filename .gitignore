@@ -1,0 +1,12 @@
+# أسرار ومفاتيح — ممنوع تترفع
+.cf_env
+.dev.vars
+.env
+.env.*
+*.key
+*.pem
+secrets.json
+node_modules/
+.wrangler/
+dist/
+.DS_Store
