@@ -1,3 +1,6 @@
+/* إعدادات النشر — رابط خادم النظام */
+window.EDARA_API_URL = 'https://edara-api.sanad-j09ttp.workers.dev';
+
 /* أسماء سور القرآن الكريم */
 window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء','المائدة','الأنعام','الأعراف','الأنفال','التوبة','يونس','هود','يوسف','الرعد','إبراهيم','الحجر','النحل','الإسراء','الكهف','مريم','طه','الأنبياء','الحج','المؤمنون','النور','الفرقان','الشعراء','النمل','القصص','العنكبوت','الروم','لقمان','السجدة','الأحزاب','سبأ','فاطر','يس','الصافات','ص','الزمر','غافر','فصلت','الشورى','الزخرف','الدخان','الجاثية','الأحقاف','محمد','الفتح','الحجرات','ق','الذاريات','الطور','النجم','القمر','الرحمن','الواقعة','الحديد','المجادلة','الحشر','الممتحنة','الصف','الجمعة','المنافقون','التغابن','الطلاق','التحريم','الملك','القلم','الحاقة','المعارج','نوح','الجن','المزمل','المدثر','القيامة','الإنسان','المرسلات','النبأ','النازعات','عبس','التكوير','الانفطار','المطففين','الانشقاق','البروج','الطارق','الأعلى','الغاشية','الفجر','البلد','الشمس','الليل','الضحى','الشرح','التين','العلق','القدر','البينة','الزلزلة','العاديات','القارعة','التكاثر','العصر','الهمزة','الفيل','قريش','الماعون','الكوثر','الكافرون','النصر','المسد','الإخلاص','الفلق','الناس'];
 
@@ -46,9 +49,21 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
 
   var DB = load();
 
-  function save() {
+  function saveLocalOnly() {
     try { localStorage.setItem(KEY, JSON.stringify(DB)); return true; }
-    catch (e) { App.toast('تعذّر الحفظ على الجهاز'); return false; }
+    catch (e) { return false; }
+  }
+
+  function save() {
+    var ok = saveLocalOnly();
+    if (!ok) App.toast('تعذّر الحفظ على الجهاز');
+    else if (window.Cloud && Cloud.isEnabled() && Cloud.isLoggedIn()) Cloud.schedulePush();
+    return ok;
+  }
+
+  function afterLogin() {
+    if (window.Cloud) Cloud.applyRoleToNav();
+    route('home');
   }
 
   function uid(p) {
@@ -380,7 +395,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
   window.App = {
     DB: function () { return DB; },
     setDB: function (d) { DB = d; },
-    save: save, uid: uid, esc: esc, toast: toast,
+    save: save, saveLocalOnly: saveLocalOnly, afterLogin: afterLogin, uid: uid, esc: esc, toast: toast,
     openModal: openModal, closeModal: closeModal, confirmBox: confirmBox,
     toCSV: toCSV, download: download,
     todayISO: todayISO, monthOf: monthOf, thisMonth: thisMonth, monthName: monthName,
@@ -3519,9 +3534,355 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
   App.reportState = state;
 })();
 
+/* ============ وضع السحابة: دخول + مزامنة + صلاحيات ============ */
+(function () {
+  'use strict';
+
+  var KEY = 'edara_cloud_session';
+  var CLOUD_TABLES = ['students', 'teachers', 'groups', 'attendance', 'teacherEvals', 'studentEvals',
+    'payments', 'hifz', 'plans', 'complaints', 'makeup', 'initialAssessments',
+    'parentLogs', 'certificates', 'dismissedAlerts'];
+
+  var state = { url: '', token: '', user: null, busy: false, lastSync: null, error: '' };
+
+  /* ---------- إعدادات ---------- */
+  function cfg() {
+    var s = App.settings();
+    var c = (s && s.cloud) || {};
+    if (!c.url && window.EDARA_API_URL) return { url: window.EDARA_API_URL };
+    if (c.url === 'off') return {};
+    return c;
+  }
+  function isEnabled() { return !!cfg().url; }
+  function apiBase() { return String(cfg().url || '').replace(/\/+$/, ''); }
+  function isLoggedIn() { return !!state.token && !!state.user; }
+  function role() { return state.user ? state.user.role : null; }
+
+  function saveSession() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ token: state.token, user: state.user }));
+    } catch (e) {}
+  }
+  function loadSession() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (!raw) return;
+      var d = JSON.parse(raw);
+      if (d && d.token && d.user) { state.token = d.token; state.user = d.user; }
+    } catch (e) {}
+  }
+  function clearSession() {
+    state.token = ''; state.user = null;
+    try { localStorage.removeItem(KEY); } catch (e) {}
+  }
+
+  /* ---------- نداءات ---------- */
+  function request(path, opts, retries) {
+    opts = opts || {};
+    var headers = { 'content-type': 'application/json' };
+    if (state.token) headers.authorization = 'Bearer ' + state.token;
+    var left = (typeof retries === 'number') ? retries : 2;
+    return fetch(apiBase() + path, {
+      method: opts.method || 'GET',
+      headers: headers,
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        return { status: res.status, data: data };
+      });
+    }).catch(function (err) {
+      if (left > 0) {
+        return new Promise(function (r) { setTimeout(r, 500); }).then(function () {
+          return request(path, opts, left - 1);
+        });
+      }
+      return { status: 0, data: { error: 'network' } };
+    });
+  }
+
+  function login(username, password) {
+    state.error = '';
+    return request('/api/login', { method: 'POST', body: { username: username, password: password } })
+      .then(function (r) {
+        if (r.status !== 200 || !r.data.token) {
+          state.error = r.data && r.data.error === 'bad_credentials' ? 'اليوزر أو الباسورد غلط'
+            : (r.status === 0 ? 'مفيش اتصال بالخادم — اتأكدي من الإنترنت' : 'تعذّر الدخول، جرّبي تاني');
+          return false;
+        }
+        state.token = r.data.token;
+        state.user = r.data.user;
+        saveSession();
+        return afterLoginSync();
+      });
+  }
+
+  function hasLocalData() {
+    var DB = App.DB();
+    return ['students', 'teachers', 'groups', 'attendance', 'payments', 'hifz', 'plans',
+      'complaints', 'makeup', 'initialAssessments', 'parentLogs', 'certificates']
+      .some(function (t) { return (DB[t] || []).length > 0; });
+  }
+
+  function localPayload() {
+    var DB = App.DB(), out = {};
+    CLOUD_TABLES.forEach(function (t) { out[t] = DB[t] || []; });
+    return out;
+  }
+
+  /* أول دخول: مين مصدر الحقيقة؟ السيرفر ولا الجهاز؟ */
+  function afterLoginSync() {
+    return request('/api/data').then(function (r) {
+      var serverHas = r.status === 200 && r.data.tables &&
+        CLOUD_TABLES.some(function (t) { return (r.data.tables[t] || []).length > 0; });
+      var localHas = hasLocalData();
+      if (!serverHas && localHas) {
+        return migrate(localPayload()).then(function () { return pull(true); });
+      }
+      if (!localHas) return pull(true);
+      if (!serverHas && !localHas) return true;
+      /* الاتنين فيهم بيانات → اختيار صريح */
+      return new Promise(function (resolve) {
+        App.openModal({
+          title: 'فيه بيانات في الاتنين',
+          body: '<p style="font-size:15px">على الجهاز ده فيه بيانات، وعلى السيرفر كمان فيه بيانات. تحبي نفتح بيانات السيرفر (بيانات الجهاز هتتغيّر)، ولا نرفع بيانات الجهاز للسيرفر؟</p>' +
+            '<p class="mini">أي حاجة هتتغيّر، خدي نسخة احتياطية الأول من شاشة «النسخ الاحتياطي».</p>',
+          footer: '<button class="btn" id="useServer">افتحي بيانات السيرفر</button>' +
+                  '<button class="btn btn-primary" id="useLocal">ارفعي بيانات الجهاز</button>',
+          onMount: function (root) {
+            root.querySelector('#useServer').addEventListener('click', function () {
+              App.closeModal(); pull(true).then(function () { resolve(true); });
+            });
+            root.querySelector('#useLocal').addEventListener('click', function () {
+              App.closeModal();
+              migrate(localPayload()).then(function () { return pull(true); }).then(function () { resolve(true); });
+            });
+          }
+        });
+      });
+    });
+  }
+
+  function logout() {
+    if (state.token) request('/api/logout', { method: 'POST' }).catch(function () {});
+    clearSession();
+    location.reload();
+  }
+
+  /* ---------- مزامنة ---------- */
+  function pull(replaceAll) {
+    return request('/api/data').then(function (r) {
+      if (r.status === 401) { clearSession(); return false; }
+      if (r.status !== 200 || !r.data.tables) return false;
+      var DB = App.DB();
+      CLOUD_TABLES.forEach(function (t) {
+        if (Array.isArray(r.data.tables[t])) {
+          if (replaceAll) DB[t] = r.data.tables[t];
+          else DB[t] = r.data.tables[t];
+        }
+      });
+      state.lastSync = new Date();
+      App.saveLocalOnly();
+      return true;
+    });
+  }
+
+  var pushTimer = null;
+  function schedulePush() {
+    if (!isEnabled() || !isLoggedIn()) return;
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(function () { pushNow(); }, 900);
+  }
+
+  var WRITE_BY_ROLE = {
+    owner: CLOUD_TABLES,
+    supervisor: CLOUD_TABLES.filter(function (t) { return t !== 'payments'; }),
+    accountant: ['payments'],
+    teacher: ['attendance', 'hifz', 'plans', 'initialAssessments', 'makeup', 'studentEvals']
+  };
+
+  function pushNow() {
+    if (!isEnabled() || !isLoggedIn()) return Promise.resolve(false);
+    var DB = App.DB();
+    var payload = {};
+    var allowed = WRITE_BY_ROLE[role()] || [];
+    CLOUD_TABLES.forEach(function (t) {
+      if (allowed.indexOf(t) > -1 && Array.isArray(DB[t])) payload[t] = DB[t];
+    });
+    state.busy = true;
+    return request('/api/push', { method: 'POST', body: { tables: payload } })
+      .then(function (r) {
+        state.busy = false;
+        if (r.status === 401) { clearSession(); return false; }
+        state.lastSync = new Date();
+        if (r.data && r.data.rejected && r.data.rejected.length) {
+          state.rejected = r.data.rejected.length;
+        }
+        return true;
+      })
+      .catch(function () { state.busy = false; return false; });
+  }
+
+  /* ---------- شاشة الدخول ---------- */
+  function renderLogin(root) {
+    var body =
+      '<div class="card" style="max-width:420px;margin:6vh auto 0">' +
+      '<div style="text-align:center;margin-bottom:14px">' +
+        '<div class="brand-mark" style="margin:0 auto 10px">إ</div>' +
+        '<div style="font-size:18px;font-weight:700;color:#0f2a4d">' + App.esc(App.academyName()) + '</div>' +
+        '<div class="mini">تسجيل الدخول للنظام</div></div>' +
+      '<div class="field"><label for="lgUser">اسم المستخدم</label>' +
+        '<input class="input" id="lgUser" autocomplete="username" placeholder="اسم المستخدم"></div>' +
+      '<div class="field"><label for="lgPass">كلمة المرور</label>' +
+        '<input class="input" id="lgPass" type="password" autocomplete="current-password" placeholder="كلمة المرور"></div>' +
+      (state.error ? '<div class="badbox" style="margin-bottom:10px">' + App.esc(state.error) + '</div>' : '') +
+      '<button class="btn btn-primary btn-block" id="lgBtn">دخول</button>' +
+      '<div class="mini" style="text-align:center;margin-top:10px">لو مش عارفة بيانات الدخول، كلّمي صاحبة الأكاديمية.</div>' +
+      '</div>';
+
+    root.innerHTML = body;
+    var btn = root.querySelector('#lgBtn');
+    var doLogin = function () {
+      var u = root.querySelector('#lgUser').value.trim();
+      var p = root.querySelector('#lgPass').value;
+      if (!u || !p) { App.toast('اكتبي اليوزر والباسورد'); return; }
+      btn.textContent = 'بندخل…';
+      btn.disabled = true;
+      login(u, p).then(function (ok) {
+        btn.textContent = 'دخول'; btn.disabled = false;
+        if (ok) { App.toast('أهلًا ' + (state.user.name || '')); App.afterLogin(); }
+        else { renderLogin(document.getElementById('app')); }
+      });
+    };
+    btn.addEventListener('click', doLogin);
+    root.querySelector('#lgPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
+  }
+
+  /* ---------- إدارة المستخدمين (للمالكة) ---------- */
+  function renderUsers(root) {
+    request('/api/users').then(function (r) {
+      var users = (r.data && r.data.users) || [];
+      var html = '<div class="page-head"><div><div class="page-title">حسابات النظام</div>' +
+        '<div class="page-sub">' + users.length + ' حساب · كل دور بيشوف بياناته بس</div></div></div>';
+      html += '<div class="card" style="margin-bottom:12px"><div class="section-title" style="margin-bottom:8px">إضافة / تعديل حساب</div>' +
+        '<div class="grid-2">' +
+        '<div class="field"><label for="uName">اسم المستخدم</label><input class="input" id="uName" placeholder="مثال: super"></div>' +
+        '<div class="field"><label for="uPass">كلمة المرور</label><input class="input" id="uPass" placeholder="8 حروف على الأقل"></div>' +
+        '</div>' +
+        '<div class="grid-2">' +
+        '<div class="field"><label for="uFull">الاسم الظاهر</label><input class="input" id="uFull" placeholder="مثال: أ. هدى"></div>' +
+        '<div class="field"><label for="uRole">الدور</label><select class="select" id="uRole">' +
+        '<option value="supervisor">مشرفة</option><option value="teacher">معلمة</option>' +
+        '<option value="accountant">محاسبة</option><option value="owner">صاحبة الأكاديمية</option></select></div>' +
+        '</div>' +
+        '<div class="field"><label for="uTeacher">ربط بحساب معلمة موجودة (للدور «معلمة»)</label>' +
+        '<select class="select" id="uTeacher"><option value="">—</option>' +
+        App.DB().teachers.map(function (t) { return '<option value="' + t.id + '">' + App.esc(t.name) + '</option>'; }).join('') +
+        '</select></div>' +
+        '<button class="btn btn-primary btn-block" id="uSave">حفظ الحساب</button></div>';
+
+      html += '<div class="list">';
+      users.forEach(function (u) {
+        var roleName = { owner: 'صاحبة الأكاديمية', supervisor: 'مشرفة', teacher: 'معلمة', accountant: 'محاسبة' }[u.role] || u.role;
+        html += '<div class="row"><div class="row-main"><div><div class="row-title">' + App.esc(u.name || u.username) + '</div>' +
+          '<div class="row-meta"><span dir="ltr">' + App.esc(u.username) + '</span><span>' + roleName + '</span>' +
+          (u.active ? '' : '<span>موقوف</span>') + '</div></div></div></div>';
+      });
+      html += '</div>';
+
+      root.innerHTML = html;
+      root.querySelector('#uSave').addEventListener('click', function () {
+        var body = {
+          username: root.querySelector('#uName').value.trim(),
+          password: root.querySelector('#uPass').value,
+          name: root.querySelector('#uFull').value.trim(),
+          role: root.querySelector('#uRole').value,
+          teacherId: root.querySelector('#uTeacher').value || null
+        };
+        if (!body.username) { App.toast('اكتبي اسم المستخدم'); return; }
+        request('/api/users', { method: 'POST', body: body }).then(function (res) {
+          if (res.status === 200) { App.toast('تم حفظ الحساب'); renderUsers(root); }
+          else App.toast(res.data && res.data.error === 'weak_password' ? 'كلمة المرور قصيرة (٨ حروف على الأقل)' : 'تعذّر الحفظ');
+        });
+      });
+    });
+  }
+
+  /* ---------- ترحيل البيانات المحلية للسيرفر ---------- */
+  function migrate(localTables) {
+    var payload = {};
+    Object.keys(localTables).forEach(function (t) {
+      if (CLOUD_TABLES.indexOf(t) > -1 && Array.isArray(localTables[t])) payload[t] = localTables[t];
+    });
+    return request('/api/push', { method: 'POST', body: { tables: payload } }).then(function (r) {
+      return request('/api/data').then(function (after) {
+        var counts = {};
+        Object.keys(payload).forEach(function (t) {
+          counts[t] = {
+            before: payload[t].length,
+            after: (after.data && after.data.tables && after.data.tables[t] || []).length
+          };
+        });
+        return { ok: r.status === 200, rejected: (r.data && r.data.rejected) || [], counts: counts };
+      });
+    });
+  }
+
+  /* ---------- الصلاحيات في الواجهة ---------- */
+  var ROUTE_TABLE = {
+    students: 'students', teachers: 'teachers', groups: 'groups', attendance: 'attendance',
+    evals: 'teacherEvals', payments: 'payments', hifz: 'hifz', plans: 'plans',
+    assessment: 'initialAssessments', complaints: 'complaints', makeup: 'makeup',
+    parents: 'parentLogs', alerts: null, analytics: null, reports: null,
+    settings: 'owner', backup: 'owner', users: 'owner'
+  };
+
+  function canSee(route) {
+    if (!isEnabled() || !isLoggedIn()) return true;
+    var need = ROUTE_TABLE[route];
+    if (need === null || need === undefined) return true;
+    if (need === 'owner') return role() === 'owner';
+    var r = role();
+    if (r === 'owner') return true;
+    if (r === 'supervisor') return need !== 'payments';
+    if (r === 'accountant') return ['payments', 'students', 'teachers', 'groups'].indexOf(need) > -1;
+    if (r === 'teacher') {
+      return ['students', 'groups', 'attendance', 'hifz', 'plans', 'initialAssessments',
+        'makeup', 'studentEvals', 'certificates', 'teacherEvals'].indexOf(need) > -1;
+    }
+    return false;
+  }
+
+  function applyRoleToNav() {
+    document.querySelectorAll('[data-route]').forEach(function (b) {
+      var r = b.getAttribute('data-route');
+      if (!canSee(r)) b.classList.add('hidden');
+      else b.classList.remove('hidden');
+    });
+  }
+
+  window.Cloud = {
+    state: state,
+    isEnabled: isEnabled, isLoggedIn: isLoggedIn, role: role,
+    apiBase: apiBase, cfg: cfg,
+    login: login, logout: logout, pull: pull, pushNow: pushNow,
+    schedulePush: schedulePush, loadSession: loadSession, clearSession: clearSession,
+    renderLogin: renderLogin, renderUsers: renderUsers, migrate: migrate,
+    canSee: canSee, applyRoleToNav: applyRoleToNav,
+    request: request
+  };
+})();
+
 /* ============ الإعدادات ============ */
 (function () {
   'use strict';
+
+  App.ROUTES.users = function (root) {
+    if (!window.Cloud || !Cloud.isLoggedIn()) {
+      root.innerHTML = '<div class="empty"><strong>محتاج تسجيل دخول</strong>حسابات النظام بتتدار من وضع السحابة.</div>';
+      return;
+    }
+    Cloud.renderUsers(root);
+  };
 
   App.ROUTES.settings = function (root) {
     var st = App.settings();
@@ -3546,6 +3907,29 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
 
     html += '<div class="card" style="margin-bottom:12px"><button class="btn btn-primary btn-block" id="saveSettings">حفظ الإعدادات</button></div>';
 
+    var c = (st.cloud || {});
+    var logged = window.Cloud && Cloud.isLoggedIn();
+    html += '<div class="card" style="margin-bottom:12px"><div class="section-title" style="margin-bottom:8px">وضع السحابة (دخول ومزامنة)</div>' +
+      '<p class="small muted" style="margin-bottom:10px">لو النظام متصل بسيرفر، كل البيانات بتتحفظ على السيرفر وكل دور بيشوف اللي يخصه. من غير الرابط ده النظام بيشتغل محلي زي الأول.</p>' +
+      '<div class="field"><label for="cloudUrl">رابط الخادم</label>' +
+        '<input class="input" id="cloudUrl" dir="ltr" value="' + App.esc(c.url || '') + '" placeholder="https://edara-api.xxxx.workers.dev"></div>' +
+      '<div class="btn-row"><button class="btn btn-sm" id="saveCloud">حفظ الرابط</button>' +
+      (c.url ? '<button class="btn btn-sm btn-ghost" id="clearCloud">تعطيل وضع السحابة</button>' : '') +
+      '</div>' +
+      (logged
+        ? '<div class="okbox" style="margin-top:10px">داخل باسم: <b>' + App.esc(Cloud.state.user.name || Cloud.state.user.username) + '</b> · الدور: ' +
+          App.esc({ owner: 'صاحبة الأكاديمية', supervisor: 'مشرفة', teacher: 'معلمة', accountant: 'محاسبة' }[Cloud.role()] || Cloud.role()) +
+          '</div><button class="btn btn-sm btn-danger btn-block" id="logoutBtn" style="margin-top:8px">تسجيل الخروج</button>'
+        : (c.url ? '<div class="warnbox" style="margin-top:10px">مش مسجّل دخول.</div><button class="btn btn-sm btn-primary btn-block" id="toLogin" style="margin-top:8px">تسجيل الدخول</button>' : '')) +
+      '</div>';
+
+    if (logged && Cloud.role() === 'owner') {
+      html += '<div class="card" style="margin-bottom:12px"><div class="section-title" style="margin-bottom:8px">ترحيل البيانات المحلية للسيرفر</div>' +
+        '<p class="small muted" style="margin-bottom:10px">يرفع كل البيانات اللي على الجهاز ده للسيرفر ويقارن الأعداد قبل وبعد.</p>' +
+        '<button class="btn btn-sm btn-primary btn-block" id="migrateBtn">ابدأ الترحيل</button>' +
+        '<div id="migrateOut" class="mini" style="margin-top:8px"></div></div>';
+    }
+
     html += '<div class="card"><div class="section-title" style="margin-bottom:8px">استيراد بيانات</div>' +
       '<p class="small muted" style="margin-bottom:10px">لو عندك ملف بيانات جاهز (JSON) تقدري تدخليه هنا بدل الكتابة بالإيد.</p>' +
       App.importWidgetHtml() + '</div>';
@@ -3569,6 +3953,48 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       App.save(); App.rerender(); App.toast('تمت الإضافة');
     });
     App.wireImport(root);
+
+    var sc = root.querySelector('#saveCloud');
+    if (sc) sc.addEventListener('click', function () {
+      var DB2 = App.DB();
+      if (!DB2.settings.cloud) DB2.settings.cloud = {};
+      DB2.settings.cloud.url = root.querySelector('#cloudUrl').value.trim();
+      App.saveLocalOnly(); App.toast('تم حفظ الرابط'); location.reload();
+    });
+    var cc = root.querySelector('#clearCloud');
+    if (cc) cc.addEventListener('click', function () {
+      var DB2 = App.DB();
+      DB2.settings.cloud = { url: '' };
+      if (window.Cloud) Cloud.clearSession();
+      App.saveLocalOnly(); App.toast('اتعطّل وضع السحابة'); location.reload();
+    });
+    var lb = root.querySelector('#logoutBtn');
+    if (lb) lb.addEventListener('click', function () { Cloud.logout(); });
+    var tl = root.querySelector('#toLogin');
+    if (tl) tl.addEventListener('click', function () { Cloud.renderLogin(document.getElementById('app')); });
+    var mb = root.querySelector('#migrateBtn');
+    if (mb) mb.addEventListener('click', function () {
+      var DB2 = App.DB();
+      var payload = {};
+      ['students','teachers','groups','attendance','teacherEvals','studentEvals','payments',
+       'hifz','plans','complaints','makeup','initialAssessments','parentLogs','certificates','dismissedAlerts']
+        .forEach(function (t) { payload[t] = DB2[t] || []; });
+      mb.disabled = true; mb.textContent = 'بترحّل…';
+      Cloud.migrate(payload).then(function (res) {
+        mb.disabled = false; mb.textContent = 'ابدأ الترحيل';
+        var out = root.querySelector('#migrateOut');
+        var lines = Object.keys(res.counts).map(function (t) {
+          var x = res.counts[t];
+          var ok = x.before === x.after;
+          return '<div>' + t + ': قبل ' + x.before + ' · بعد ' + x.after + (ok ? ' ✓' : ' ✗') + '</div>';
+        }).join('');
+        out.innerHTML = '<div class="' + (res.ok && !res.rejected.length ? 'okbox' : 'badbox') + '">' +
+          (res.ok ? 'تم الترحيل' : 'الترحيل فيه مشاكل') +
+          (res.rejected.length ? ' · سجلات مرفوضة: ' + res.rejected.length : '') + '</div>' + lines;
+        App.toast('خلص الترحيل');
+      });
+    });
+
     root.querySelector('#saveSettings').addEventListener('click', function () {
       var DB2 = App.DB();
       DB2.settings.academyName = root.querySelector('#setName').value.trim() || 'نظام إدارة الأكاديمية';
@@ -3608,8 +4034,27 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     if (el) el.textContent = App.academyName();
   }
 
+  function start() {
+    seed();
+    applyBrand();
+    if (window.Cloud) {
+      Cloud.loadSession();
+      if (Cloud.isEnabled() && !Cloud.isLoggedIn()) {
+        Cloud.renderLogin(document.getElementById('app'));
+        return;
+      }
+    }
+    App.boot();
+    if (window.Cloud) {
+      Cloud.applyRoleToNav();
+      if (Cloud.isEnabled() && Cloud.isLoggedIn()) {
+        Cloud.pull(true).then(function (ok) { if (ok) App.rerender(); });
+      }
+    }
+  }
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { seed(); applyBrand(); App.boot(); });
-  } else { seed(); applyBrand(); App.boot(); }
+    document.addEventListener('DOMContentLoaded', start);
+  } else { start(); }
 })();
 
