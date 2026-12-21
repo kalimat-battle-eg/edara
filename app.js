@@ -1770,9 +1770,8 @@
 
     html += '<div class="card" style="margin-bottom:12px">' +
       '<div class="section-title" style="margin-bottom:8px">استيراد نسخة</div>' +
-      '<p class="small muted" style="margin-bottom:10px">هيتم استبدال البيانات الحالية ببيانات الملف. خدي نسخة من الحالية الأول لو مش متأكدة.</p>' +
-      '<input type="file" id="impFile" accept="application/json,.json" class="input" style="padding:9px">' +
-      '<button class="btn btn-block" id="impBtn" style="margin-top:10px">استيراد من الملف</button></div>';
+      '<p class="small muted" style="margin-bottom:10px">اختاري الملف (JSON) وبعدها حدّدي: استبدال كل البيانات، أو إضافة السجلات الجديدة للموجود.</p>' +
+      App.importWidgetHtml() + '</div>';
 
     html += '<div class="card"><div class="section-title" style="margin-bottom:8px">مسح كل البيانات</div>' +
       '<p class="small muted" style="margin-bottom:10px">يمسح كل الطلاب والمعلمات والمجموعات والحضور والتقييمات والمدفوعات من هذا الجهاز.</p>' +
@@ -1786,23 +1785,7 @@
       App.toast('تم تنزيل النسخة');
     });
 
-    root.querySelector('#impBtn').addEventListener('click', function () {
-      var f = root.querySelector('#impFile').files[0];
-      if (!f) { App.toast('اختاري ملف الأول'); return; }
-      var reader = new FileReader();
-      reader.onload = function () {
-        try {
-          var d = JSON.parse(reader.result);
-          if (!d || !Array.isArray(d.students)) throw new Error('bad');
-          App.confirmBox('هيتم استبدال البيانات الحالية ببيانات الملف. متأكدة؟', function () {
-            var b = App.blank();
-            for (var k in b) if (!(k in d)) d[k] = b[k];
-            App.setDB(d); App.save(); App.rerender(); App.toast('تم استيراد النسخة');
-          }, 'استورد');
-        } catch (e) { App.toast('الملف مش نسخة صحيحة'); }
-      };
-      reader.readAsText(f);
-    });
+    App.wireImport(root);
 
     root.querySelector('#wipeBtn').addEventListener('click', function () {
       App.confirmBox('هتمسح كل البيانات نهائيًا من الجهاز. متأكدة؟', function () {
@@ -1810,6 +1793,106 @@
       }, 'امسح الكل');
     });
   };
+
+  /* ---------- استيراد مشترك (النسخ الاحتياطي + الإعدادات) ---------- */
+  var TABLES = [
+    ['students', 'طالب'], ['teachers', 'معلمة'], ['groups', 'مجموعة'],
+    ['attendance', 'سجل حضور'], ['teacherEvals', 'تقييم معلمة'],
+    ['studentEvals', 'تقييم طالب'], ['payments', 'دفعة']
+  ];
+
+  App.importWidgetHtml = function () {
+    return '<div class="seg" id="impMode">' +
+        '<button type="button" data-mode="replace" class="on">استبدال البيانات</button>' +
+        '<button type="button" data-mode="merge">إضافة للموجود</button></div>' +
+      '<input type="file" id="impFile" accept="application/json,.json" class="input" style="padding:9px">' +
+      '<button class="btn btn-primary btn-block" id="impBtn" style="margin-top:10px">استيراد من الملف</button>' +
+      '<div id="impResult" class="mini" style="margin-top:8px"></div>';
+  };
+
+  App.wireImport = function (root) {
+    var mode = 'replace';
+    root.querySelectorAll('#impMode button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        mode = b.getAttribute('data-mode');
+        root.querySelectorAll('#impMode button').forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on');
+      });
+    });
+    root.querySelector('#impBtn').addEventListener('click', function () {
+      var f = root.querySelector('#impFile').files[0];
+      var out = root.querySelector('#impResult');
+      if (!f) { App.toast('اختاري ملف الأول'); return; }
+      var reader = new FileReader();
+      reader.onload = function () {
+        var d;
+        try { d = JSON.parse(reader.result); } catch (e) { App.toast('الملف مش JSON صالح'); return; }
+        if (!d || typeof d !== 'object' || Array.isArray(d)) { App.toast('الملف مش نسخة صحيحة'); return; }
+        var present = TABLES.filter(function (t) { return Array.isArray(d[t[0]]); });
+        if (!present.length) { App.toast('الملف مش نسخة صحيحة'); return; }
+        var preview = present.map(function (t) { return d[t[0]].length + ' ' + t[1]; }).join('، ');
+        var msg = mode === 'replace'
+          ? 'هيتم استبدال كل البيانات الحالية بمحتوى الملف (' + preview + '). متأكدة؟'
+          : 'هيتم إضافة السجلات الجديدة من الملف للموجود (' + preview + ').';
+        App.confirmBox(msg, function () {
+          var res = applyImport(d, mode);
+          App.rerender();
+          var out2 = document.querySelector('#impResult');
+          if (out2) out2.innerHTML = '<strong style="color:#1c7a4d">تم الاستيراد: ' + App.esc(res.text) + '</strong>';
+          App.toast('تم الاستيراد: ' + res.text);
+        }, mode === 'replace' ? 'استبدل' : 'أضف');
+      };
+      reader.readAsText(f);
+    });
+  };
+
+  function applyImport(d, mode) {
+    var cur = App.DB();
+    var target = mode === 'replace' ? App.blank() : cur;
+    var added = [];
+
+    if (mode === 'replace') {
+      if (d.settings && typeof d.settings === 'object') {
+        var subj = Array.isArray(d.settings.subjects) && d.settings.subjects.length ? d.settings.subjects : null;
+        target.settings = {
+          academyName: d.settings.academyName || App.blank().settings.academyName,
+          subjects: subj || App.blank().settings.subjects
+        };
+      }
+      target.seeded = true;
+    }
+
+    TABLES.forEach(function (t) {
+      var key = t[0];
+      if (!Array.isArray(d[key])) return;
+      if (mode === 'replace') {
+        target[key] = d[key].map(sanitize);
+        added.push([d[key].length, t[1]]);
+      } else {
+        var ids = {};
+        target[key].forEach(function (r) { ids[r.id] = 1; });
+        var n = 0;
+        d[key].forEach(function (r) {
+          var rec = sanitize(r);
+          if (!ids[rec.id]) { target[key].push(rec); ids[rec.id] = 1; n++; }
+        });
+        added.push([n, t[1]]);
+      }
+    });
+
+    App.setDB(target);
+    App.save();
+    var text = added.filter(function (a) { return a[0] > 0; })
+      .map(function (a) { return a[0] + ' ' + a[1]; }).join('، ');
+    return { text: text || 'مفيش سجلات جديدة' };
+  }
+
+  function sanitize(r) {
+    var o = (r && typeof r === 'object') ? r : {};
+    if (!o.id) o.id = App.uid('imp');
+    if (typeof o.name === 'string') o.name = o.name.trim();
+    return o;
+  }
 
   App.reportState = state;
 })();
@@ -1838,7 +1921,11 @@
         '<button class="btn" id="addSubj">إضافة</button></div>' +
       '<div class="mini" style="margin-top:8px">أي أكاديمية تقدر تعدّل المجالات دي وتستخدم النظام.</div></div>';
 
-    html += '<div class="card"><button class="btn btn-primary btn-block" id="saveSettings">حفظ الإعدادات</button></div>';
+    html += '<div class="card" style="margin-bottom:12px"><button class="btn btn-primary btn-block" id="saveSettings">حفظ الإعدادات</button></div>';
+
+    html += '<div class="card"><div class="section-title" style="margin-bottom:8px">استيراد بيانات</div>' +
+      '<p class="small muted" style="margin-bottom:10px">لو عندك ملف بيانات جاهز (JSON) تقدري تدخليه هنا بدل الكتابة بالإيد.</p>' +
+      App.importWidgetHtml() + '</div>';
 
     root.innerHTML = html;
 
@@ -1858,6 +1945,7 @@
       DB2.settings.subjects.push(v);
       App.save(); App.rerender(); App.toast('تمت الإضافة');
     });
+    App.wireImport(root);
     root.querySelector('#saveSettings').addEventListener('click', function () {
       var DB2 = App.DB();
       DB2.settings.academyName = root.querySelector('#setName').value.trim() || 'نظام إدارة الأكاديمية';
