@@ -3839,7 +3839,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
           clearSession();
           state.error = (r.data && r.data.error === 'session_idle')
             ? 'جلستك اتقفلت بعد ٧ أيام من غير استخدام — سجّلي الدخول تاني'
-            : 'الجلسة انتهت — سجّلي الدخول تاني';
+            : 'الجلسة اتقفلت (٧ أيام خمول أو ٣٠ يوم حد أقصى) — سجّلي الدخول تاني';
           try { localStorage.setItem('edara_session_note', state.error); } catch (e) {}
           return false;
         }
@@ -4356,4 +4356,4 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
 })();
 
 
-/* build-marker: edara-tomb2-2026-12-22 */
+/* build-marker: edara-final-2026-12-22 */
