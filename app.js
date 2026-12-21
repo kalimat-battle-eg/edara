@@ -117,15 +117,13 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
      المحذوف ما بيرجعش من جهاز تاني. */
   function tomb(tbl, rowId) {
     if (!tbl || !rowId) return;
-    var DB = DB_;
-    DB.deletions = DB.deletions || [];
+    if (!Array.isArray(DB.deletions)) DB.deletions = [];
     var exists = DB.deletions.some(function (d) { return d.tbl === tbl && d.rowId === rowId; });
     if (exists) return;
     DB.deletions.push({ id: 'del-' + tbl + '-' + rowId, tbl: tbl, rowId: rowId, at: new Date().toISOString() });
   }
 
   function purge(tbl, pred) {
-    var DB = DB_;
     var arr = DB[tbl] || [];
     var keep = [], gone = [];
     arr.forEach(function (r) { (pred(r) ? gone : keep).push(r); });
@@ -135,16 +133,16 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
   }
 
   function applyTombstones(db) {
-    var DB = db || DB_;
-    var dels = DB.deletions || [];
+    var DBx = db || DB;
+    var dels = DBx.deletions || [];
     if (!dels.length) return;
     var set = {};
     dels.forEach(function (d) { if (d && d.tbl && d.rowId) set[d.tbl + '|' + d.rowId] = true; });
     ['students','teachers','groups','attendance','teacherEvals','studentEvals','payments',
      'hifz','plans','complaints','makeup','initialAssessments','parentLogs','certificates','dismissedAlerts']
       .forEach(function (t) {
-        if (!Array.isArray(DB[t])) return;
-        DB[t] = DB[t].filter(function (r) { return !(r && set[t + '|' + r.id]); });
+        if (!Array.isArray(DBx[t])) return;
+        DBx[t] = DBx[t].filter(function (r) { return !(r && set[t + '|' + r.id]); });
       });
   }
 
@@ -4358,4 +4356,4 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
 })();
 
 
-/* build-marker: edara-tomb-2026-12-22 */
+/* build-marker: edara-tomb2-2026-12-22 */
