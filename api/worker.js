@@ -9,6 +9,8 @@ const TABLES = [
   'parentLogs', 'certificates', 'dismissedAlerts', 'deletions'
 ];
 
+const BUILD_ID = 'edara-2026-12-22-0110-94c2b57';
+
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users (
      id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT,
@@ -293,7 +295,7 @@ export default {
 
     try {
       if (path === '/' || path === '/api/health') {
-        return json({ ok: true, service: 'edara-api', time: nowISO() }, 200, origin);
+        return json({ ok: true, service: 'edara-api', build: BUILD_ID, time: nowISO() }, 200, origin);
       }
 
       /* إعداد أول مرة */
