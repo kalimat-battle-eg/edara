@@ -3884,8 +3884,11 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       if (!evs.length) { audit.innerHTML = 'مفيش محاولات مسجّلة.'; return; }
       audit.innerHTML = evs.slice(0, 12).map(function (e) {
         var bad = e.action === 'login_failed';
-        return '<div class="kv"><span style="color:' + (bad ? '#b42318' : '#067647') + '">' +
-          (ACTION_LABEL[e.action] || e.action) + ' · ' + App.esc(e.detail || '') + '</span>' +
+        var det = String(e.detail || '');
+        if (e.action === 'push' || e.action === 'restore') det = '';
+        else if (det.length > 40) det = det.slice(0, 40) + '…';
+        return '<div class="kv"><span style="color:' + (bad ? '#b42318' : '#067647') + ';overflow-wrap:anywhere">' +
+          (ACTION_LABEL[e.action] || e.action) + (det ? ' · ' + App.esc(det) : '') + '</span>' +
           '<span class="mini">' + fmtTime(e.at) + '</span></div>';
       }).join('') + '<div class="mini" style="margin-top:6px">آخر ' + Math.min(12, evs.length) + ' من ' + evs.length + ' حدث.</div>';
     });
@@ -4290,4 +4293,4 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
 })();
 
 
-/* build-marker: edara-sysstatus-2026-12-22c */
+/* build-marker: edara-sysstatus-2026-12-22d */
