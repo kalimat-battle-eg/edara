@@ -21,7 +21,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       version: 1, students: [], teachers: [], groups: [], attendance: [],
       teacherEvals: [], studentEvals: [], payments: [], seeded: false,
       hifz: [], plans: [], complaints: [], makeup: [], initialAssessments: [],
-      parentLogs: [], certificates: [], dismissedAlerts: [],
+      parentLogs: [], certificates: [], dismissedAlerts: [], deletions: [],
       settings: {
         academyName: 'أكاديمية المتقن',
         subjects: ['اللغة العربية لغير الناطقين', 'نور البيان ومهارات القراءة', 'القرآن والتجويد', 'العلوم الشرعية', 'شرح مناهج المدرسة', 'العامية المصرية']
@@ -40,7 +40,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       var b = blank();
       for (var k in b) if (!(k in d)) d[k] = b[k];
       ['students','teachers','groups','attendance','teacherEvals','studentEvals','payments',
-       'hifz','plans','complaints','makeup','initialAssessments','parentLogs','certificates','dismissedAlerts'].forEach(function (k) {
+       'hifz','plans','complaints','makeup','initialAssessments','parentLogs','certificates','dismissedAlerts','deletions'].forEach(function (k) {
         if (!Array.isArray(d[k])) d[k] = [];
       });
       return d;
@@ -63,6 +63,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
 
   function afterLogin() {
     if (window.Cloud) Cloud.applyRoleToNav();
+    if (window.Cloud && Cloud.checkSession) Cloud.checkSession();
     if (window.applyStorageNote) window.applyStorageNote();
     if (!App._booted) { boot(); if (window.applyStorageNote) window.applyStorageNote(); return; }
     route('home');
@@ -107,6 +108,44 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
   function monthDays(m) {
     var p = String(m).split('-'), y = parseInt(p[0], 10), mo = parseInt(p[1], 10);
     return new Date(y, mo, 0).getDate();
+  }
+
+
+  /* ---------- الحذف الآمن (tombstones) ----------
+     أي حذف بيتسجل في DB.deletions كـ {id, tbl, rowId, at}.
+     الشواهد بتتزامن مع السيرفر، والدمج بيتجاهل أي سجل ليه شاهد — فالسجل
+     المحذوف ما بيرجعش من جهاز تاني. */
+  function tomb(tbl, rowId) {
+    if (!tbl || !rowId) return;
+    var DB = DB_;
+    DB.deletions = DB.deletions || [];
+    var exists = DB.deletions.some(function (d) { return d.tbl === tbl && d.rowId === rowId; });
+    if (exists) return;
+    DB.deletions.push({ id: 'del-' + tbl + '-' + rowId, tbl: tbl, rowId: rowId, at: new Date().toISOString() });
+  }
+
+  function purge(tbl, pred) {
+    var DB = DB_;
+    var arr = DB[tbl] || [];
+    var keep = [], gone = [];
+    arr.forEach(function (r) { (pred(r) ? gone : keep).push(r); });
+    gone.forEach(function (r) { tomb(tbl, r.id); });
+    DB[tbl] = keep;
+    return gone;
+  }
+
+  function applyTombstones(db) {
+    var DB = db || DB_;
+    var dels = DB.deletions || [];
+    if (!dels.length) return;
+    var set = {};
+    dels.forEach(function (d) { if (d && d.tbl && d.rowId) set[d.tbl + '|' + d.rowId] = true; });
+    ['students','teachers','groups','attendance','teacherEvals','studentEvals','payments',
+     'hifz','plans','complaints','makeup','initialAssessments','parentLogs','certificates','dismissedAlerts']
+      .forEach(function (t) {
+        if (!Array.isArray(DB[t])) return;
+        DB[t] = DB[t].filter(function (r) { return !(r && set[t + '|' + r.id]); });
+      });
   }
 
   /* ---------- toast + modal ---------- */
@@ -424,6 +463,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     openSheet: openSheet, closeSheet: closeSheet,
     exportRows: exportRows, matches: matches, studentOptions: studentOptions,
     monthOptions: monthOptions, yearOf: yearOf,
+    tomb: tomb, purge: purge, applyTombstones: applyTombstones,
     blank: blank, boot: boot, KEY: KEY
   };
 })();
@@ -664,10 +704,10 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
         if (!s) return;
         App.confirmBox('هتمسح «' + s.name + '» وكل سجلات حضوره وتقييماته ومدفوعاته.', function () {
           var DB2 = App.DB();
-          DB2.students = DB2.students.filter(function (x) { return x.id !== s.id; });
-          DB2.attendance = DB2.attendance.filter(function (x) { return x.studentId !== s.id; });
-          DB2.studentEvals = DB2.studentEvals.filter(function (x) { return x.studentId !== s.id; });
-          DB2.payments = DB2.payments.filter(function (x) { return x.studentId !== s.id; });
+          App.purge('students', function (x) { return !(x.id !== s.id); });
+          App.purge('attendance', function (x) { return !(x.studentId !== s.id); });
+          App.purge('studentEvals', function (x) { return !(x.studentId !== s.id); });
+          App.purge('payments', function (x) { return !(x.studentId !== s.id); });
           App.save(); App.rerender(); App.toast('تم حذف الطالب');
         }, 'احذف');
       });
@@ -841,10 +881,10 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
         var ss = App.DB().students.filter(function (s) { return s.teacherId === t.id; }).length;
         App.confirmBox('هتمسح «' + t.name + '». مرتبط بيها ' + gs + ' مجموعة و ' + ss + ' طالب (هيفضلوا بدون معلمة).', function () {
           var DB2 = App.DB();
-          DB2.teachers = DB2.teachers.filter(function (x) { return x.id !== t.id; });
+          App.purge('teachers', function (x) { return !(x.id !== t.id); });
           DB2.groups.forEach(function (g) { if (g.teacherId === t.id) g.teacherId = ''; });
           DB2.students.forEach(function (s) { if (s.teacherId === t.id) s.teacherId = ''; });
-          DB2.teacherEvals = DB2.teacherEvals.filter(function (e) { return e.teacherId !== t.id; });
+          App.purge('teacherEvals', function (e) { return !(e.teacherId !== t.id); });
           App.save(); App.rerender(); App.toast('تم حذف المعلمة');
         }, 'احذف');
       });
@@ -1004,7 +1044,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
         var n = App.studentsOfGroup(g.id).length;
         App.confirmBox('هتمسح مجموعة «' + g.name + '». ' + n + ' طالب فيها هيفضلوا بدون مجموعة.', function () {
           var DB2 = App.DB();
-          DB2.groups = DB2.groups.filter(function (x) { return x.id !== g.id; });
+          App.purge('groups', function (x) { return !(x.id !== g.id); });
           DB2.students.forEach(function (s) { if (s.groupId === g.id) s.groupId = ''; });
           App.save(); App.rerender(); App.toast('تم حذف المجموعة');
         }, 'احذف');
@@ -1215,7 +1255,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     if (ca) ca.addEventListener('click', function () {
       App.confirmBox('هتمسح تسجيل حضور ' + App.prettyDate(state.date) + ' لكل الطلاب.', function () {
         var DB2 = App.DB();
-        DB2.attendance = DB2.attendance.filter(function (a) { return a.date !== state.date; });
+        App.purge('attendance', function (a) { return !(a.date !== state.date); });
         App.save(); App.rerender(); App.toast('تم مسح التسجيل');
       }, 'امسح');
     });
@@ -1226,7 +1266,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     var date = state.date;
     var rec = DB.attendance.filter(function (a) { return a.date === date && a.studentId === sid; })[0];
     if (rec && rec.status === status) {
-      DB.attendance = DB.attendance.filter(function (a) { return a !== rec; });
+      App.purge('attendance', function (a) { return !(a !== rec); });
     } else if (rec) {
       rec.status = status;
     } else {
@@ -1360,7 +1400,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       b.addEventListener('click', function () {
         App.confirmBox('هتمسح التقييم ده؟', function () {
           var DB2 = App.DB();
-          DB2.teacherEvals = DB2.teacherEvals.filter(function (x) { return x.id !== b.getAttribute('data-del'); });
+          App.purge('teacherEvals', function (x) { return !(x.id !== b.getAttribute('data-del')); });
           App.save(); App.rerender(); App.toast('تم الحذف');
         }, 'احذف');
       });
@@ -1369,7 +1409,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       b.addEventListener('click', function () {
         App.confirmBox('هتمسح التقييم ده؟', function () {
           var DB2 = App.DB();
-          DB2.studentEvals = DB2.studentEvals.filter(function (x) { return x.id !== b.getAttribute('data-del-s'); });
+          App.purge('studentEvals', function (x) { return !(x.id !== b.getAttribute('data-del-s')); });
           App.save(); App.rerender(); App.toast('تم الحذف');
         }, 'احذف');
       });
@@ -1621,7 +1661,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       b.addEventListener('click', function () {
         App.confirmBox('هتمسح الدفعة دي؟', function () {
           var DB2 = App.DB();
-          DB2.payments = DB2.payments.filter(function (x) { return x.id !== b.getAttribute('data-delp'); });
+          App.purge('payments', function (x) { return !(x.id !== b.getAttribute('data-delp')); });
           App.save(); App.rerender(); App.toast('تم حذف الدفعة');
         }, 'احذف');
       });
@@ -1822,7 +1862,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       b.addEventListener('click', function () {
         App.confirmBox('هتمسح التسجيل ده؟', function () {
           var DB2 = App.DB();
-          DB2.hifz = DB2.hifz.filter(function (x) { return x.id !== b.getAttribute('data-del'); });
+          App.purge('hifz', function (x) { return !(x.id !== b.getAttribute('data-del')); });
           App.save(); App.rerender(); App.toast('تم الحذف');
         }, 'احذف');
       });
@@ -2028,7 +2068,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       b.addEventListener('click', function () {
         App.confirmBox('هتمسح الخطة وكل مراجعاتها؟', function () {
           var DB2 = App.DB();
-          DB2.plans = DB2.plans.filter(function (x) { return x.id !== b.getAttribute('data-del'); });
+          App.purge('plans', function (x) { return !(x.id !== b.getAttribute('data-del')); });
           App.save(); App.rerender(); App.toast('تم الحذف');
         }, 'احذف');
       });
@@ -2227,7 +2267,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       b.addEventListener('click', function () {
         App.confirmBox('هتمسح السجل ده؟', function () {
           var DB2 = App.DB();
-          DB2.complaints = DB2.complaints.filter(function (x) { return x.id !== b.getAttribute('data-del'); });
+          App.purge('complaints', function (x) { return !(x.id !== b.getAttribute('data-del')); });
           App.save(); App.rerender(); App.toast('تم الحذف');
         }, 'احذف');
       });
@@ -2393,7 +2433,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       b.addEventListener('click', function () {
         App.confirmBox('هتمسح السجل ده؟', function () {
           var DB2 = App.DB();
-          DB2.makeup = DB2.makeup.filter(function (x) { return x.id !== b.getAttribute('data-del'); });
+          App.purge('makeup', function (x) { return !(x.id !== b.getAttribute('data-del')); });
           App.save(); App.rerender(); App.toast('تم الحذف');
         }, 'احذف');
       });
@@ -2576,7 +2616,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       b.addEventListener('click', function () {
         App.confirmBox('هتمسح التقييم ده؟', function () {
           var DB2 = App.DB();
-          DB2.initialAssessments = DB2.initialAssessments.filter(function (x) { return x.id !== b.getAttribute('data-del'); });
+          App.purge('initialAssessments', function (x) { return !(x.id !== b.getAttribute('data-del')); });
           App.save(); App.rerender(); App.toast('تم الحذف');
         }, 'احذف');
       });
@@ -2764,7 +2804,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       b.addEventListener('click', function () {
         App.confirmBox('هتمسح السجل ده؟', function () {
           var DB2 = App.DB();
-          DB2.parentLogs = DB2.parentLogs.filter(function (x) { return x.id !== b.getAttribute('data-del'); });
+          App.purge('parentLogs', function (x) { return !(x.id !== b.getAttribute('data-del')); });
           App.save(); App.rerender(); App.toast('تم الحذف');
         }, 'احذف');
       });
@@ -2773,7 +2813,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       b.addEventListener('click', function () {
         App.confirmBox('هتمسح الشهادة من الأرشيف؟', function () {
           var DB2 = App.DB();
-          DB2.certificates = DB2.certificates.filter(function (x) { return x.id !== b.getAttribute('data-del-c'); });
+          App.purge('certificates', function (x) { return !(x.id !== b.getAttribute('data-del-c')); });
           App.save(); App.rerender(); App.toast('تم الحذف');
         }, 'احذف');
       });
@@ -3564,7 +3604,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
   var KEY = 'edara_cloud_session';
   var CLOUD_TABLES = ['students', 'teachers', 'groups', 'attendance', 'teacherEvals', 'studentEvals',
     'payments', 'hifz', 'plans', 'complaints', 'makeup', 'initialAssessments',
-    'parentLogs', 'certificates', 'dismissedAlerts'];
+    'parentLogs', 'certificates', 'dismissedAlerts', 'deletions'];
 
   var state = { url: '', token: '', user: null, busy: false, lastSync: null, error: '' };
 
@@ -3762,6 +3802,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
         if (!Array.isArray(r.data.tables[t])) return;
         DB[t] = replaceAll ? r.data.tables[t] : mergeRows(DB[t], r.data.tables[t]);
       });
+      if (App.applyTombstones) App.applyTombstones(DB);
       state.lastSync = new Date();
       App.saveLocalOnly();
       return true;
@@ -3777,9 +3818,9 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
 
   var WRITE_BY_ROLE = {
     owner: CLOUD_TABLES,
-    supervisor: CLOUD_TABLES.filter(function (t) { return t !== 'payments'; }),
-    accountant: ['payments'],
-    teacher: ['attendance', 'hifz', 'plans', 'initialAssessments', 'makeup', 'studentEvals']
+    supervisor: CLOUD_TABLES.filter(function (t) { return t !== 'payments'; }).concat(['deletions']),
+    accountant: ['payments', 'deletions'],
+    teacher: ['attendance', 'hifz', 'plans', 'initialAssessments', 'makeup', 'studentEvals', 'deletions']
   };
 
   function pushNow() {
@@ -3788,13 +3829,22 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     var payload = {};
     var allowed = WRITE_BY_ROLE[role()] || [];
     CLOUD_TABLES.forEach(function (t) {
-      if (allowed.indexOf(t) > -1 && Array.isArray(DB[t])) payload[t] = realRows(DB[t]);
+      if (allowed.indexOf(t) > -1 && Array.isArray(DB[t])) {
+        payload[t] = (t === 'deletions') ? DB[t] : realRows(DB[t]);
+      }
     });
     state.busy = true;
     return request('/api/push', { method: 'POST', body: { tables: payload } })
       .then(function (r) {
         state.busy = false;
-        if (r.status === 401) { clearSession(); return false; }
+        if (r.status === 401) {
+          clearSession();
+          state.error = (r.data && r.data.error === 'session_idle')
+            ? 'جلستك اتقفلت بعد ٧ أيام من غير استخدام — سجّلي الدخول تاني'
+            : 'الجلسة انتهت — سجّلي الدخول تاني';
+          try { localStorage.setItem('edara_session_note', state.error); } catch (e) {}
+          return false;
+        }
         state.lastSync = new Date();
         if (r.data && r.data.rejected && r.data.rejected.length) {
           state.rejected = r.data.rejected.length;
@@ -3817,8 +3867,10 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       '<div class="field"><label for="lgPass">كلمة المرور</label>' +
         '<input class="input" id="lgPass" type="password" autocomplete="current-password" placeholder="كلمة المرور"></div>' +
       (state.error ? '<div class="badbox" style="margin-bottom:10px">' + App.esc(state.error) + '</div>' : '') +
+      ((function () { try { var n = localStorage.getItem('edara_session_note'); if (n) { localStorage.removeItem('edara_session_note'); return '<div class="warnbox" style="margin-bottom:10px">' + App.esc(n) + '</div>'; } } catch (e) {} return ''; })()) +
       '<button class="btn btn-primary btn-block" id="lgBtn">دخول</button>' +
       '<div class="mini" style="text-align:center;margin-top:10px">لو مش عارفة بيانات الدخول، كلّمي صاحبة الأكاديمية.</div>' +
+      '<div class="mini" style="text-align:center;margin-top:4px">الجلسة بتفضل مفتوحة ٣٠ يوم، وبتتقفل تلقائي بعد ٧ أيام من غير استخدام.</div>' +
       '</div>';
 
     root.innerHTML = body;
@@ -4024,6 +4076,19 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     });
   }
 
+  /* ---------- تحذير قبل انتهاء الجلسة بالخمول ---------- */
+  function checkSession() {
+    if (!isLoggedIn()) return;
+    request('/api/me').then(function (r) {
+      if (r.status !== 200 || !r.data.session) return;
+      var idle = new Date(r.data.session.idleExpiresAt).getTime() - Date.now();
+      if (idle > 0 && idle < 24 * 3600 * 1000) {
+        var hrs = Math.max(1, Math.round(idle / 3600000));
+        App.toast('جلستك هتقفل بعد ' + hrs + ' ساعة من غير استخدام');
+      }
+    });
+  }
+
   /* ---------- الصلاحيات في الواجهة ---------- */
   var ROUTE_TABLE = {
     students: 'students', teachers: 'teachers', groups: 'groups', attendance: 'attendance',
@@ -4065,7 +4130,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     schedulePush: schedulePush, loadSession: loadSession, clearSession: clearSession,
     renderLogin: renderLogin, renderUsers: renderUsers, migrate: migrate, mergeRows: mergeRows, realRows: realRows,
     downloadServerBackup: downloadServerBackup,
-    canSee: canSee, applyRoleToNav: applyRoleToNav,
+    canSee: canSee, applyRoleToNav: applyRoleToNav, checkSession: checkSession,
     request: request
   };
 })();
@@ -4293,4 +4358,4 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
 })();
 
 
-/* build-marker: edara-sysstatus-2026-12-22d */
+/* build-marker: edara-tomb-2026-12-22 */
