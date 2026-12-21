@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f2a4d">
+<title>نظام إدارة الأكاديمية</title>
+<meta name="description" content="نظام بسيط لإدارة الطلاب والمعلمات والمجموعات والحضور والتقييمات والمدفوعات والتقارير">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">إ</div>
+      <div class="brand-text">
+        <h1>نظام إدارة الأكاديمية</h1>
+        <p>طلاب · معلمات · مجموعات · حضور · تقييمات · مدفوعات</p>
+      </div>
+    </div>
+    <div class="topbar-side"><div class="today" id="todayLabel"></div></div>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="التنقل الرئيسي">
+    <button class="tab" data-route="home">الرئيسية</button>
+    <button class="tab" data-route="students">الطلاب</button>
+    <button class="tab" data-route="teachers">المعلمات</button>
+    <button class="tab" data-route="groups">المجموعات</button>
+    <button class="tab" data-route="attendance">الحضور</button>
+    <button class="tab" data-route="evals">التقييمات</button>
+    <button class="tab" data-route="payments">المدفوعات</button>
+    <button class="tab" data-route="reports">التقارير</button>
+  </nav>
+</header>
+
+<main id="app" class="app"></main>
+
+<footer class="site-footer">
+  <span>ريهام علي — مشرفة إدارية ومنسقة تعليمية</span>
+  <span class="dot">·</span>
+  <span>البيانات محفوظة على هذا الجهاز</span>
+</footer>
+
+<nav class="bottomnav" id="bottomnav" aria-label="التنقل السريع">
+  <button class="bnav" data-route="home"><span class="bnav-ico"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5h5v5"/></svg></span><span>الرئيسية</span></button>
+  <button class="bnav" data-route="students"><span class="bnav-ico"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M2.8 20c0-3.3 2.8-5.6 6.2-5.6s6.2 2.3 6.2 5.6"/><path d="M16.4 5.4a3 3 0 0 1 0 5.6"/><path d="M18 14.7c2 .7 3.4 2.4 3.4 4.6"/></svg></span><span>الطلاب</span></button>
+  <button class="bnav" data-route="attendance"><span class="bnav-ico"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="4.5" width="17.6" height="16" rx="3"/><path d="M8 3v3.2M16 3v3.2M3.2 9.5h17.6"/><path d="m8.6 14.6 2.2 2.2 4.4-4.4"/></svg></span><span>الحضور</span></button>
+  <button class="bnav" data-route="groups"><span class="bnav-ico"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="3.2" width="7.4" height="7.4" rx="2"/><rect x="13.4" y="3.2" width="7.4" height="7.4" rx="2"/><rect x="3.2" y="13.4" width="7.4" height="7.4" rx="2"/><rect x="13.4" y="13.4" width="7.4" height="7.4" rx="2"/></svg></span><span>المجموعات</span></button>
+  <button class="bnav" id="moreBtn" type="button"><span class="bnav-ico"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.3" fill="currentColor" stroke="none"/></svg></span><span>المزيد</span></button>
+</nav>
+
+<div id="moreSheet" class="sheet-back hidden">
+  <div class="sheet">
+    <div class="sheet-grab"></div>
+    <div class="sheet-title">كل الشاشات</div>
+    <div class="sheet-grid">
+      <button class="sheet-item" data-route="teachers"><span>✎</span>المعلمات</button>
+      <button class="sheet-item" data-route="evals"><span>★</span>التقييمات</button>
+      <button class="sheet-item" data-route="payments"><span>₤</span>المدفوعات</button>
+      <button class="sheet-item" data-route="reports"><span>▤</span>التقارير</button>
+      <button class="sheet-item" data-route="backup"><span>⤓</span>النسخ الاحتياطي</button>
+    </div>
+  </div>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
