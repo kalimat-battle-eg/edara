@@ -32,6 +32,14 @@
     <button class="tab" data-route="attendance">الحضور</button>
     <button class="tab" data-route="evals">التقييمات</button>
     <button class="tab" data-route="payments">المدفوعات</button>
+    <button class="tab" data-route="hifz">متابعة الحفظ</button>
+    <button class="tab" data-route="plans">الخطط الفردية</button>
+    <button class="tab" data-route="assessment">التقييم الأولي</button>
+    <button class="tab" data-route="complaints">الشكاوى</button>
+    <button class="tab" data-route="makeup">التعويض</button>
+    <button class="tab" data-route="parents">أولياء الأمور</button>
+    <button class="tab" data-route="alerts">التنبيهات</button>
+    <button class="tab" data-route="analytics">التحليلات</button>
     <button class="tab" data-route="reports">التقارير</button>
   </nav>
 </header>
@@ -56,13 +64,33 @@
   <div class="sheet">
     <div class="sheet-grab"></div>
     <div class="sheet-title">كل الشاشات</div>
-    <div class="sheet-grid">
-      <button class="sheet-item" data-route="teachers"><span>✎</span>المعلمات</button>
-      <button class="sheet-item" data-route="evals"><span>★</span>التقييمات</button>
-      <button class="sheet-item" data-route="payments"><span>₤</span>المدفوعات</button>
-      <button class="sheet-item" data-route="reports"><span>▤</span>التقارير</button>
-      <button class="sheet-item" data-route="backup"><span>⤓</span>النسخ الاحتياطي</button>
-      <button class="sheet-item" data-route="settings"><span>⚙</span>الإعدادات</button>
+    <div class="sheet-body">
+      <div class="sheet-sep">الحسابات</div>
+      <div class="sheet-grid">
+        <button class="sheet-item" data-route="teachers"><span>✎</span>المعلمات</button>
+        <button class="sheet-item" data-route="evals"><span>★</span>تقييم المعلمات</button>
+        <button class="sheet-item" data-route="payments"><span>₤</span>المدفوعات</button>
+        <button class="sheet-item" data-route="reports"><span>▤</span>التقارير</button>
+      </div>
+      <div class="sheet-sep">القرآن والخطط</div>
+      <div class="sheet-grid">
+        <button class="sheet-item" data-route="hifz"><span>۞</span>متابعة الحفظ</button>
+        <button class="sheet-item" data-route="plans"><span>▦</span>الخطط الفردية</button>
+        <button class="sheet-item" data-route="assessment"><span>◈</span>التقييم الأولي</button>
+        <button class="sheet-item" data-route="makeup"><span>↻</span>التعويض والتوثيق</button>
+      </div>
+      <div class="sheet-sep">الإدارة والمتابعة</div>
+      <div class="sheet-grid">
+        <button class="sheet-item" data-route="complaints"><span>!</span>الشكاوى</button>
+        <button class="sheet-item" data-route="parents"><span>☎</span>أولياء الأمور</button>
+        <button class="sheet-item" data-route="alerts"><span>◔</span>التنبيهات</button>
+        <button class="sheet-item" data-route="analytics"><span>◪</span>التحليلات</button>
+      </div>
+      <div class="sheet-sep">النظام</div>
+      <div class="sheet-grid">
+        <button class="sheet-item" data-route="backup"><span>⤓</span>النسخ الاحتياطي</button>
+        <button class="sheet-item" data-route="settings"><span>⚙</span>الإعدادات</button>
+      </div>
     </div>
   </div>
 </div>

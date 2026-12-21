@@ -1,3 +1,6 @@
+/* أسماء سور القرآن الكريم */
+window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء','المائدة','الأنعام','الأعراف','الأنفال','التوبة','يونس','هود','يوسف','الرعد','إبراهيم','الحجر','النحل','الإسراء','الكهف','مريم','طه','الأنبياء','الحج','المؤمنون','النور','الفرقان','الشعراء','النمل','القصص','العنكبوت','الروم','لقمان','السجدة','الأحزاب','سبأ','فاطر','يس','الصافات','ص','الزمر','غافر','فصلت','الشورى','الزخرف','الدخان','الجاثية','الأحقاف','محمد','الفتح','الحجرات','ق','الذاريات','الطور','النجم','القمر','الرحمن','الواقعة','الحديد','المجادلة','الحشر','الممتحنة','الصف','الجمعة','المنافقون','التغابن','الطلاق','التحريم','الملك','القلم','الحاقة','المعارج','نوح','الجن','المزمل','المدثر','القيامة','الإنسان','المرسلات','النبأ','النازعات','عبس','التكوير','الانفطار','المطففين','الانشقاق','البروج','الطارق','الأعلى','الغاشية','الفجر','البلد','الشمس','الليل','الضحى','الشرح','التين','العلق','القدر','البينة','الزلزلة','العاديات','القارعة','التكاثر','العصر','الهمزة','الفيل','قريش','الماعون','الكوثر','الكافرون','النصر','المسد','الإخلاص','الفلق','الناس'];
+
 /* ============ نظام إدارة الأكاديمية — النواة ============ */
 (function () {
   'use strict';
@@ -14,6 +17,8 @@
     return {
       version: 1, students: [], teachers: [], groups: [], attendance: [],
       teacherEvals: [], studentEvals: [], payments: [], seeded: false,
+      hifz: [], plans: [], complaints: [], makeup: [], initialAssessments: [],
+      parentLogs: [], certificates: [], dismissedAlerts: [],
       settings: {
         academyName: 'أكاديمية المتقن',
         subjects: ['اللغة العربية لغير الناطقين', 'نور البيان ومهارات القراءة', 'القرآن والتجويد', 'العلوم الشرعية', 'شرح مناهج المدرسة', 'العامية المصرية']
@@ -31,7 +36,8 @@
       if (!Array.isArray(d.settings.subjects) || !d.settings.subjects.length) d.settings.subjects = blank().settings.subjects;
       var b = blank();
       for (var k in b) if (!(k in d)) d[k] = b[k];
-      ['students','teachers','groups','attendance','teacherEvals','studentEvals','payments'].forEach(function (k) {
+      ['students','teachers','groups','attendance','teacherEvals','studentEvals','payments',
+       'hifz','plans','complaints','makeup','initialAssessments','parentLogs','certificates','dismissedAlerts'].forEach(function (k) {
         if (!Array.isArray(d[k])) d[k] = [];
       });
       return d;
@@ -296,6 +302,33 @@
     }).join('، ');
   }
 
+  /* ---------- مساعدات مشتركة للأقسام الجديدة ---------- */
+  function exportRows(name, headers, rows) {
+    if (!rows || !rows.length) { toast('مفيش بيانات للتصدير'); return; }
+    download(name + '-' + todayISO() + '.csv', toCSV(headers, rows), 'text/csv');
+    toast('تم تصدير ' + rows.length + ' صف');
+  }
+  function matches(obj, fields, q) {
+    if (!q) return true;
+    var s = String(q).trim().toLowerCase();
+    if (!s) return true;
+    for (var i = 0; i < fields.length; i++) {
+      var v = obj[fields[i]];
+      if (v != null && String(v).toLowerCase().indexOf(s) > -1) return true;
+    }
+    return false;
+  }
+  function studentOptions(includeDone) {
+    return DB.students.filter(function (s) { return includeDone || s.status !== 'done'; })
+      .slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar'); });
+  }
+  function monthOptions(n) {
+    var out = [], m = thisMonth();
+    for (var i = 0; i < (n || 12); i++) { out.push(m); m = prevMonth(m); }
+    return out;
+  }
+  function yearOf(dateISO) { return String(dateISO || '').slice(0, 4); }
+
   /* ---------- router ---------- */
   var ROUTES = {};
   var current = 'home';
@@ -364,9 +397,12 @@
     statusChip: statusChip, teacherStatusChip: teacherStatusChip, daysLabel: daysLabel,
     route: route, rerender: rerender, ROUTES: ROUTES, DAYS: DAYS, MONTHS: MONTHS,
     openSheet: openSheet, closeSheet: closeSheet,
+    exportRows: exportRows, matches: matches, studentOptions: studentOptions,
+    monthOptions: monthOptions, yearOf: yearOf,
     blank: blank, boot: boot, KEY: KEY
   };
 })();
+
 /* ============ لوحة رئيسية ============ */
 (function () {
   'use strict';
@@ -412,6 +448,21 @@
       stat(todayAbsent.length, 'غياب النهاردة', todayMarked ? 'اتسجل ' + todayMarked + ' من ' + activeS.length : 'لسه ما اتسجلش', todayAbsent.length ? 'bad' : 'ok') +
       stat(avgT == null ? '—' : avgT.toFixed(1) + '/5', 'متوسط تقييم المعلمات', tev.length ? tev.length + ' تقييم هذا الشهر' : 'مفيش تقييمات الشهر ده', 'ok') +
       '</div>';
+
+    /* تنبيهات */
+    var al = (App.alerts ? App.alerts() : []);
+    if (al.length) {
+      var hi = al.filter(function (a) { return a.level === 'high'; }).length;
+      html += '<div class="section" style="margin-top:18px"><div class="section-head">' +
+        '<div class="section-title">تنبيهات محتاجة تصرف</div>' +
+        '<button class="btn btn-ghost btn-sm" data-go="alerts">كل التنبيهات (' + al.length + ')</button></div>' +
+        '<div class="card">' +
+        (hi ? '<div class="badbox" style="margin-bottom:10px">فيه ' + hi + ' تنبيه عاجل</div>' : '') +
+        al.slice(0, 3).map(function (a) {
+          return '<div class="kv"><span>' + App.esc(a.title) + '</span><b class="mini">' + App.esc(a.kind) + '</b></div>';
+        }).join('') +
+        '</div></div>';
+    }
 
     /* حضور الشهر */
     html += '<div class="section" style="margin-top:18px"><div class="section-head">' +
@@ -499,6 +550,7 @@
       (foot ? '<div class="stat-foot">' + App.esc(foot) + '</div>' : '') + '</div>';
   }
 })();
+
 /* ============ الطلاب ============ */
 (function () {
   'use strict';
@@ -709,6 +761,7 @@
 
   App.studentForm = form;
 })();
+
 /* ============ المعلمات ============ */
 (function () {
   'use strict';
@@ -838,6 +891,7 @@
 
   App.teacherForm = form;
 })();
+
 /* ============ المجموعات والجدول ============ */
 (function () {
   'use strict';
@@ -1005,6 +1059,7 @@
 
   App.groupForm = form;
 })();
+
 /* ============ الحضور والغياب ============ */
 (function () {
   'use strict';
@@ -1168,6 +1223,7 @@
     return '<div class="stat ' + tone + '"><div class="stat-num">' + n + '</div><div class="stat-lbl">' + label + '</div></div>';
   }
 })();
+
 /* ============ التقييمات ============ */
 (function () {
   'use strict';
@@ -1213,7 +1269,16 @@
               return '<div><div class="mini" style="display:flex;justify-content:space-between"><span>' + c.n + '</span><span>' + e[c.k] + '/5</span></div>' +
                 '<div class="bar gold" style="margin-top:2px"><i style="width:' + (e[c.k] / 5 * 100) + '%"></i></div></div>';
             }).join('') + '</div>' +
-            (e.plan ? '<div class="note" style="margin-top:8px"><strong>خطة التطوير:</strong> ' + App.esc(e.plan) + '</div>' : '') +
+            ((e.strengths || e.weaknesses) ?
+              '<div class="note" style="margin-top:8px">' +
+              (e.strengths ? '<div><strong>قوة:</strong> ' + App.esc(e.strengths) + '</div>' : '') +
+              (e.weaknesses ? '<div><strong>ضعف:</strong> ' + App.esc(e.weaknesses) + '</div>' : '') + '</div>' : '') +
+            (e.plan ? '<div class="note" style="margin-top:8px"><strong>خطة التطوير والتدريب:</strong> ' + App.esc(e.plan) + '</div>' : '') +
+            ((e.beforeScore || e.afterScore) ?
+              '<div class="mini" style="margin-top:6px">قبل التطوير: ' + (e.beforeScore || '—') + '/5 ← بعد التطوير: ' + (e.afterScore || '—') + '/5' +
+              (e.beforeScore && e.afterScore ? ' <span class="chip ' + (Number(e.afterScore) >= Number(e.beforeScore) ? 'ok' : 'bad') + '">' +
+                (Number(e.afterScore) - Number(e.beforeScore) >= 0 ? '+' : '') + (Number(e.afterScore) - Number(e.beforeScore)) + '</span>' : '') +
+              '</div>' : '') +
             '</div><div class="row-actions">' +
               '<button class="icon-btn" data-edit="' + e.id + '" aria-label="تعديل">✎</button>' +
               '<button class="icon-btn danger" data-del="' + e.id + '" aria-label="حذف">🗑</button>' +
@@ -1309,8 +1374,22 @@
             return '<button type="button" data-v="' + n + '" class="' + (Number(e[c.k]) === n ? 'on' : '') + '">' + n + '</button>';
           }).join('') + '</div></div>';
       }).join('') +
-      '<div class="field"><label for="ePlan">خطة تطوير قصيرة</label>' +
-        '<textarea class="textarea" id="ePlan" placeholder="مثال: تدريب على إدارة الوقت + متابعة أسبوعية">' + App.esc(e.plan || '') + '</textarea></div>';
+      '<div class="field"><label for="eStrengths">نقاط القوة</label>' +
+        '<textarea class="textarea" id="eStrengths" placeholder="مثال: شرح واضح، صبر مع الأطفال">' + App.esc(e.strengths || '') + '</textarea></div>' +
+      '<div class="field"><label for="eWeaknesses">نقاط الضعف</label>' +
+        '<textarea class="textarea" id="eWeaknesses" placeholder="مثال: إدارة وقت الحصة، متابعة الواجبات">' + App.esc(e.weaknesses || '') + '</textarea></div>' +
+      '<div class="field"><label for="ePlan">خطة التطوير والتدريب</label>' +
+        '<textarea class="textarea" id="ePlan" placeholder="مثال: تدريب على إدارة الوقت + متابعة أسبوعية">' + App.esc(e.plan || '') + '</textarea></div>' +
+      '<div class="grid-2">' +
+        '<div class="field"><label for="eBefore">التقييم قبل التطوير</label>' +
+          '<select class="select" id="eBefore"><option value="">—</option>' +
+          [1,2,3,4,5].map(function (n) { return '<option value="' + n + '"' + (Number(e.beforeScore) === n ? ' selected' : '') + '>' + n + '/5</option>'; }).join('') +
+          '</select></div>' +
+        '<div class="field"><label for="eAfter">التقييم بعد التطوير</label>' +
+          '<select class="select" id="eAfter"><option value="">—</option>' +
+          [1,2,3,4,5].map(function (n) { return '<option value="' + n + '"' + (Number(e.afterScore) === n ? ' selected' : '') + '>' + n + '/5</option>'; }).join('') +
+          '</select></div>' +
+      '</div>';
 
     var root = App.openModal({
       title: isNew ? 'تقييم معلمة' : 'تعديل التقييم',
@@ -1340,6 +1419,10 @@
       rec.month = root.querySelector('#eMonth').value || state.month;
       rec.commitment = picked.commitment; rec.teaching = picked.teaching; rec.interaction = picked.interaction;
       rec.plan = root.querySelector('#ePlan').value.trim();
+      rec.strengths = root.querySelector('#eStrengths').value.trim();
+      rec.weaknesses = root.querySelector('#eWeaknesses').value.trim();
+      rec.beforeScore = root.querySelector('#eBefore').value;
+      rec.afterScore = root.querySelector('#eAfter').value;
       rec.sample = false;
       rec.at = new Date().toISOString();
       App.save(); App.closeModal(); App.rerender(); App.toast('تم حفظ التقييم');
@@ -1405,6 +1488,7 @@
 
   App.evalState = state;
 })();
+
 /* ============ المدفوعات والاشتراكات ============ */
 (function () {
   'use strict';
@@ -1581,6 +1665,1544 @@
 
   App.paymentState = state;
 })();
+
+/* ============ متابعة حفظ القرآن ============ */
+(function () {
+  'use strict';
+
+  var state = { type: 'all', student: 'all', q: '' };
+  var TYPES = [
+    { k: 'new', n: 'حفظ جديد' },
+    { k: 'near', n: 'مراجعة قريبة' },
+    { k: 'far', n: 'مراجعة بعيدة' }
+  ];
+  function typeName(k) {
+    var t = TYPES.filter(function (x) { return x.k === k; })[0];
+    return t ? t.n : '—';
+  }
+  function typeChip(k) {
+    if (k === 'new') return '<span class="chip ok">حفظ جديد</span>';
+    if (k === 'near') return '<span class="chip gold">مراجعة قريبة</span>';
+    if (k === 'far') return '<span class="chip">مراجعة بعيدة</span>';
+    return '<span class="chip">—</span>';
+  }
+  function stars(n) {
+    n = Number(n) || 0;
+    var s = '';
+    for (var i = 1; i <= 5; i++) s += (i <= n ? '★' : '☆');
+    return '<span style="color:#b8912f;letter-spacing:1px">' + s + '</span>';
+  }
+
+  App.ROUTES.hifz = function (root) {
+    var DB = App.DB();
+    var rows = (DB.hifz || []).slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+    if (state.type !== 'all') rows = rows.filter(function (r) { return r.type === state.type; });
+    if (state.student !== 'all') rows = rows.filter(function (r) { return r.studentId === state.student; });
+    if (state.q) {
+      var q = state.q;
+      rows = rows.filter(function (r) {
+        var s = App.studentById(r.studentId);
+        return App.matches(r, ['surah', 'note', 'tilawaErrors', 'tajweedErrors'], q) ||
+          (s && s.name.toLowerCase().indexOf(q.trim().toLowerCase()) > -1);
+      });
+    }
+
+    var last7 = (DB.hifz || []).filter(function (r) { return r.date >= App.addDays(App.todayISO(), -7); });
+    var avg = last7.length ? last7.reduce(function (a, r) { return a + (Number(r.mastery) || 0); }, 0) / last7.length : null;
+
+    var html = '<div class="page-head"><div><div class="page-title">متابعة حفظ القرآن</div>' +
+      '<div class="page-sub">' + (DB.hifz || []).length + ' تسجيل · ' + last7.length + ' في آخر ٧ أيام' +
+      (avg != null ? ' · متوسط الإتقان ' + avg.toFixed(1) + '/5' : '') + '</div></div>' +
+      '<button class="btn btn-primary btn-sm" id="addHifz">+ تسجيل جديد</button></div>';
+
+    html += '<div class="searchbar"><span class="s-ico">⌕</span>' +
+      '<input class="input" id="hq" type="search" placeholder="ابحث باسم الطالب أو السورة أو الملاحظات" value="' + App.esc(state.q) + '"></div>';
+
+    html += '<div class="filters" id="hTypes">' +
+      '<button class="fchip' + (state.type === 'all' ? ' active' : '') + '" data-t="all">الكل</button>' +
+      TYPES.map(function (t) {
+        return '<button class="fchip' + (state.type === t.k ? ' active' : '') + '" data-t="' + t.k + '">' + t.n + '</button>';
+      }).join('') + '</div>';
+
+    if (DB.students.length) {
+      html += '<div class="field" style="margin-bottom:12px"><select class="select" id="hStudent">' +
+        '<option value="all">كل الطلاب</option>' +
+        App.studentOptions(true).map(function (s) {
+          return '<option value="' + s.id + '"' + (state.student === s.id ? ' selected' : '') + '>' + App.esc(s.name) + '</option>';
+        }).join('') + '</select></div>';
+    }
+
+    html += '<div class="btn-row no-print" style="margin-bottom:12px">' +
+      '<button class="btn btn-sm" id="expHifz">تصدير CSV</button>' +
+      '<button class="btn btn-sm" id="printHifz">طباعة</button></div>';
+
+    if (!rows.length) {
+      html += '<div class="empty"><strong>مفيش تسجيلات</strong>' +
+        ((DB.hifz || []).length ? 'جرّبي تغيير الفلتر أو البحث.' : 'سجّلي أول حفظ جديد أو مراجعة لطالب.') + '</div>';
+    } else {
+      html += '<div class="list">';
+      rows.slice(0, 200).forEach(function (r) {
+        var s = App.studentById(r.studentId);
+        var range = App.esc(r.surah || '—') +
+          ((r.fromAyah || r.toAyah) ? ' · آية ' + App.esc(r.fromAyah || '؟') + (r.toAyah ? '–' + App.esc(r.toAyah) : '') : '');
+        html += '<div class="row"><div class="row-main"><div style="min-width:0">' +
+          '<div class="row-title">' + App.esc(s ? s.name : 'طالب محذوف') + '</div>' +
+          '<div class="row-meta"><span>' + App.prettyDate(r.date) + '</span><span>' + range + '</span></div>' +
+          '<div style="margin-top:6px">' + typeChip(r.type) + ' ' + stars(r.mastery) + '</div>' +
+          ((r.tilawaErrors || r.tajweedErrors) ?
+            '<div class="mini" style="margin-top:4px">' +
+            (r.tilawaErrors ? 'أخطاء تلاوة: ' + App.esc(r.tilawaErrors) + ' ' : '') +
+            (r.tajweedErrors ? '· تجويد: ' + App.esc(r.tajweedErrors) : '') + '</div>' : '') +
+          (r.note ? '<div class="note" style="margin-top:6px">' + App.esc(r.note) + '</div>' : '') +
+          '</div><div class="row-actions">' +
+            '<button class="icon-btn" data-edit="' + r.id + '" aria-label="تعديل">✎</button>' +
+            '<button class="icon-btn danger" data-del="' + r.id + '" aria-label="حذف">🗑</button>' +
+          '</div></div></div>';
+      });
+      html += '</div>';
+      if (rows.length > 200) html += '<p class="mini" style="text-align:center;margin-top:10px">بيظهر آخر ٢٠٠ تسجيل — استخدمي البحث للوصول لغيرهم.</p>';
+    }
+
+    root.innerHTML = html;
+
+    root.querySelector('#addHifz').addEventListener('click', function () { form(null); });
+    var qEl = root.querySelector('#hq');
+    qEl.addEventListener('input', function () {
+      state.q = qEl.value;
+      var pos = qEl.selectionStart;
+      App.rerender();
+      var nq = document.querySelector('#hq');
+      if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch (e) {} }
+    });
+    root.querySelectorAll('[data-t]').forEach(function (b) {
+      b.addEventListener('click', function () { state.type = b.getAttribute('data-t'); App.rerender(); });
+    });
+    var sel = root.querySelector('#hStudent');
+    if (sel) sel.addEventListener('change', function () { state.student = sel.value; App.rerender(); });
+    root.querySelector('#printHifz').addEventListener('click', function () { window.print(); });
+    root.querySelector('#expHifz').addEventListener('click', function () {
+      App.exportRows('hifz', ['التاريخ', 'الطالب', 'النوع', 'السورة', 'من آية', 'إلى آية', 'الإتقان', 'أخطاء التلاوة', 'أخطاء التجويد', 'ملاحظات المعلمة'],
+        rows.map(function (r) {
+          var s = App.studentById(r.studentId);
+          return [r.date, s ? s.name : '', typeName(r.type), r.surah || '', r.fromAyah || '', r.toAyah || '',
+            r.mastery || '', r.tilawaErrors || '', r.tajweedErrors || '', r.note || ''];
+        }));
+    });
+    root.querySelectorAll('[data-edit]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        form((App.DB().hifz || []).filter(function (x) { return x.id === b.getAttribute('data-edit'); })[0]);
+      });
+    });
+    root.querySelectorAll('[data-del]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.confirmBox('هتمسح التسجيل ده؟', function () {
+          var DB2 = App.DB();
+          DB2.hifz = DB2.hifz.filter(function (x) { return x.id !== b.getAttribute('data-del'); });
+          App.save(); App.rerender(); App.toast('تم الحذف');
+        }, 'احذف');
+      });
+    });
+  };
+
+  function form(r) {
+    var DB = App.DB();
+    var students = App.studentOptions(true);
+    if (!students.length) { App.toast('ضيفي طلاب الأول'); return; }
+    var isNew = !r;
+    r = r || { date: App.todayISO(), type: 'new', mastery: 4 };
+
+    var body =
+      '<div class="grid-2">' +
+        '<div class="field"><label for="hfStudent">الطالب</label><select class="select" id="hfStudent">' +
+          students.map(function (s) {
+            return '<option value="' + s.id + '"' + (r.studentId === s.id ? ' selected' : '') + '>' + App.esc(s.name) + '</option>';
+          }).join('') + '</select></div>' +
+        '<div class="field"><label for="hfDate">التاريخ</label>' +
+          '<input class="input" id="hfDate" type="date" value="' + App.esc(r.date || App.todayISO()) + '"></div>' +
+      '</div>' +
+      '<div class="field"><label>نوع التسجيل</label><div class="seg" id="hfType">' +
+        TYPES.map(function (t) {
+          return '<button type="button" data-v="' + t.k + '" class="' + ((r.type || 'new') === t.k ? 'on' : '') + '">' + t.n + '</button>';
+        }).join('') + '</div></div>' +
+      '<div class="field"><label for="hfSurah">السورة</label><select class="select" id="hfSurah">' +
+        '<option value="">اختر السورة</option>' +
+        (window.SURAHS || []).map(function (s) {
+          return '<option value="' + App.esc(s) + '"' + (r.surah === s ? ' selected' : '') + '>' + App.esc(s) + '</option>';
+        }).join('') + '</select></div>' +
+      '<div class="grid-2">' +
+        '<div class="field"><label for="hfFrom">من آية</label>' +
+          '<input class="input" id="hfFrom" type="number" inputmode="numeric" min="1" value="' + App.esc(r.fromAyah || '') + '"></div>' +
+        '<div class="field"><label for="hfTo">إلى آية</label>' +
+          '<input class="input" id="hfTo" type="number" inputmode="numeric" min="1" value="' + App.esc(r.toAyah || '') + '"></div>' +
+      '</div>' +
+      '<div class="field"><label>مستوى الإتقان</label><div class="scale" id="hfMastery">' +
+        [1, 2, 3, 4, 5].map(function (n) {
+          return '<button type="button" data-v="' + n + '" class="' + (Number(r.mastery) === n ? 'on' : '') + '">' + n + '</button>';
+        }).join('') + '</div></div>' +
+      '<div class="field"><label for="hfTilawa">أخطاء التلاوة</label>' +
+        '<input class="input" id="hfTilawa" value="' + App.esc(r.tilawaErrors || '') + '" placeholder="مثال: مد، تشكيل، حروف"></div>' +
+      '<div class="field"><label for="hfTajweed">أخطاء التجويد</label>' +
+        '<input class="input" id="hfTajweed" value="' + App.esc(r.tajweedErrors || '') + '" placeholder="مثال: غنة، إخفاء، قلقلة"></div>' +
+      '<div class="field"><label for="hfNote">ملاحظات المعلمة</label>' +
+        '<textarea class="textarea" id="hfNote" placeholder="توجيه للطالب للجلسة القادمة">' + App.esc(r.note || '') + '</textarea></div>';
+
+    var root = App.openModal({
+      title: isNew ? 'تسجيل حفظ / مراجعة' : 'تعديل التسجيل',
+      body: body,
+      footer: '<button class="btn" data-modal-close>إلغاء</button>' +
+              '<button class="btn btn-primary" id="saveHifz">حفظ</button>'
+    });
+
+    var type = r.type || 'new', mastery = Number(r.mastery) || 4;
+    root.querySelectorAll('#hfType button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        type = b.getAttribute('data-v');
+        root.querySelectorAll('#hfType button').forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on');
+      });
+    });
+    root.querySelectorAll('#hfMastery button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        mastery = Number(b.getAttribute('data-v'));
+        root.querySelectorAll('#hfMastery button').forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on');
+      });
+    });
+
+    root.querySelector('#saveHifz').addEventListener('click', function () {
+      var DB2 = App.DB();
+      var rec;
+      if (isNew) { rec = { id: App.uid('hf') }; DB2.hifz.push(rec); }
+      else rec = DB2.hifz.filter(function (x) { return x.id === r.id; })[0];
+      rec.studentId = root.querySelector('#hfStudent').value;
+      rec.date = root.querySelector('#hfDate').value || App.todayISO();
+      rec.type = type;
+      rec.surah = root.querySelector('#hfSurah').value;
+      rec.fromAyah = root.querySelector('#hfFrom').value.trim();
+      rec.toAyah = root.querySelector('#hfTo').value.trim();
+      rec.mastery = mastery;
+      rec.tilawaErrors = root.querySelector('#hfTilawa').value.trim();
+      rec.tajweedErrors = root.querySelector('#hfTajweed').value.trim();
+      rec.note = root.querySelector('#hfNote').value.trim();
+      rec.at = new Date().toISOString();
+      App.save(); App.closeModal(); App.rerender(); App.toast(isNew ? 'تم تسجيل الحفظ' : 'تم حفظ التعديلات');
+    });
+  }
+
+  App.hifzForm = form;
+})();
+
+/* ============ الخطط التعليمية الفردية ============ */
+(function () {
+  'use strict';
+
+  var state = { status: 'all', q: '' };
+  var STATUS = { active: 'سارية', done: 'منتهية', paused: 'متوقفة' };
+
+  function statusChip(st) {
+    if (st === 'done') return '<span class="chip ok">منتهية</span>';
+    if (st === 'paused') return '<span class="chip warn">متوقفة</span>';
+    return '<span class="chip gold">سارية</span>';
+  }
+  function lastReview(p) {
+    var rv = (p.reviews || []).slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+    return rv[0] || null;
+  }
+
+  App.ROUTES.plans = function (root) {
+    var DB = App.DB();
+    var rows = (DB.plans || []).slice();
+    if (state.status !== 'all') rows = rows.filter(function (p) { return (p.status || 'active') === state.status; });
+    if (state.q) {
+      rows = rows.filter(function (p) {
+        var s = App.studentById(p.studentId);
+        return App.matches(p, ['goal', 'steps', 'level'], state.q) ||
+          (s && s.name.toLowerCase().indexOf(state.q.trim().toLowerCase()) > -1);
+      });
+    }
+    rows.sort(function (a, b) {
+      var sa = (a.status || 'active') === 'active' ? 0 : 1, sb = (b.status || 'active') === 'active' ? 0 : 1;
+      return sa - sb || String(b.startDate || '').localeCompare(String(a.startDate || ''));
+    });
+
+    var html = '<div class="page-head"><div><div class="page-title">الخطط التعليمية الفردية</div>' +
+      '<div class="page-sub">' + (DB.plans || []).length + ' خطة · ' +
+      (DB.plans || []).filter(function (p) { return (p.status || 'active') === 'active'; }).length + ' سارية</div></div>' +
+      '<button class="btn btn-primary btn-sm" id="addPlan">+ خطة جديدة</button></div>';
+
+    html += '<div class="searchbar"><span class="s-ico">⌕</span>' +
+      '<input class="input" id="pq" type="search" placeholder="ابحث باسم الطالب أو الهدف" value="' + App.esc(state.q) + '"></div>';
+
+    html += '<div class="filters" id="pStatus">' +
+      '<button class="fchip' + (state.status === 'all' ? ' active' : '') + '" data-s="all">الكل</button>' +
+      Object.keys(STATUS).map(function (k) {
+        return '<button class="fchip' + (state.status === k ? ' active' : '') + '" data-s="' + k + '">' + STATUS[k] + '</button>';
+      }).join('') + '</div>';
+
+    html += '<div class="btn-row no-print" style="margin-bottom:12px">' +
+      '<button class="btn btn-sm" id="expPlans">تصدير CSV</button>' +
+      '<button class="btn btn-sm" id="printPlans">طباعة</button></div>';
+
+    if (!rows.length) {
+      html += '<div class="empty"><strong>مفيش خطط</strong>اعملي خطة لكل طالب: هدف واضح، خطوات، ومتابعة شهرية.</div>';
+    } else {
+      html += '<div class="list">';
+      rows.forEach(function (p) {
+        var s = App.studentById(p.studentId);
+        var lr = lastReview(p);
+        var prog = lr ? Number(lr.progress) || 0 : 0;
+        html += '<div class="row"><div class="row-main"><div style="min-width:0">' +
+          '<div class="row-title">' + App.esc(s ? s.name : 'طالب محذوف') + '</div>' +
+          '<div class="row-meta"><span>' + App.esc(p.goal || 'بدون هدف') + '</span>' +
+          ((p.startDate || p.endDate) ? '<span>' + App.esc(p.startDate || '') + ' ← ' + App.esc(p.endDate || '') + '</span>' : '') + '</div>' +
+          '<div style="margin-top:6px">' + statusChip(p.status) +
+            ' <span class="tag">' + (p.reviews || []).length + ' مراجعة</span></div>' +
+          '<div class="bar" style="margin-top:8px"><i style="width:' + (prog / 5 * 100) + '%"></i></div>' +
+          '<div class="mini" style="margin-top:4px">آخر تقدم: ' + (lr ? prog + '/5 · ' + App.prettyDate(lr.date) : 'لسه مفيش مراجعة') + '</div>' +
+          (lr && lr.note ? '<div class="note" style="margin-top:6px">' + App.esc(lr.note) + '</div>' : '') +
+          '</div><div class="row-actions">' +
+            '<button class="icon-btn" data-rev="' + p.id + '" aria-label="إضافة مراجعة" title="إضافة مراجعة">＋</button>' +
+            '<button class="icon-btn" data-edit="' + p.id + '" aria-label="تعديل">✎</button>' +
+            '<button class="icon-btn danger" data-del="' + p.id + '" aria-label="حذف">🗑</button>' +
+          '</div></div></div>';
+      });
+      html += '</div>';
+    }
+
+    root.innerHTML = html;
+
+    root.querySelector('#addPlan').addEventListener('click', function () { form(null); });
+    var qEl = root.querySelector('#pq');
+    qEl.addEventListener('input', function () {
+      state.q = qEl.value; var pos = qEl.selectionStart; App.rerender();
+      var nq = document.querySelector('#pq'); if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch (e) {} }
+    });
+    root.querySelectorAll('[data-s]').forEach(function (b) {
+      b.addEventListener('click', function () { state.status = b.getAttribute('data-s'); App.rerender(); });
+    });
+    root.querySelector('#printPlans').addEventListener('click', function () { window.print(); });
+    root.querySelector('#expPlans').addEventListener('click', function () {
+      App.exportRows('plans', ['الطالب', 'الهدف', 'المستوى', 'من', 'إلى', 'الحالة', 'عدد المراجعات', 'آخر تقدم', 'آخر ملاحظة'],
+        rows.map(function (p) {
+          var s = App.studentById(p.studentId), lr = lastReview(p);
+          return [s ? s.name : '', p.goal || '', p.level || '', p.startDate || '', p.endDate || '',
+            STATUS[p.status || 'active'], (p.reviews || []).length, lr ? lr.progress : '', lr ? lr.note || '' : ''];
+        }));
+    });
+    root.querySelectorAll('[data-edit]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        form((App.DB().plans || []).filter(function (x) { return x.id === b.getAttribute('data-edit'); })[0]);
+      });
+    });
+    root.querySelectorAll('[data-rev]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        review((App.DB().plans || []).filter(function (x) { return x.id === b.getAttribute('data-rev'); })[0]);
+      });
+    });
+    root.querySelectorAll('[data-del]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.confirmBox('هتمسح الخطة وكل مراجعاتها؟', function () {
+          var DB2 = App.DB();
+          DB2.plans = DB2.plans.filter(function (x) { return x.id !== b.getAttribute('data-del'); });
+          App.save(); App.rerender(); App.toast('تم الحذف');
+        }, 'احذف');
+      });
+    });
+  };
+
+  function form(p) {
+    var students = App.studentOptions(true);
+    if (!students.length) { App.toast('ضيفي طلاب الأول'); return; }
+    var isNew = !p;
+    p = p || { status: 'active', startDate: App.todayISO(), reviews: [] };
+
+    var body =
+      '<div class="field"><label for="plStudent">الطالب</label><select class="select" id="plStudent">' +
+        students.map(function (s) {
+          return '<option value="' + s.id + '"' + (p.studentId === s.id ? ' selected' : '') + '>' + App.esc(s.name) + '</option>';
+        }).join('') + '</select></div>' +
+      '<div class="field"><label for="plGoal">الهدف التعليمي</label>' +
+        '<input class="input" id="plGoal" value="' + App.esc(p.goal || '') + '" placeholder="مثال: إتمام حفظ جزء عم مع إتقان التجويد"></div>' +
+      '<div class="grid-2">' +
+        '<div class="field"><label for="plLevel">المستوى الحالي</label>' +
+          '<input class="input" id="plLevel" value="' + App.esc(p.level || '') + '" placeholder="مثال: المستوى الثاني"></div>' +
+        '<div class="field"><label for="plStatus">حالة الخطة</label>' +
+          '<select class="select" id="plStatus">' +
+            Object.keys(STATUS).map(function (k) {
+              return '<option value="' + k + '"' + ((p.status || 'active') === k ? ' selected' : '') + '>' + STATUS[k] + '</option>';
+            }).join('') + '</select></div>' +
+      '</div>' +
+      '<div class="grid-2">' +
+        '<div class="field"><label for="plStart">من تاريخ</label>' +
+          '<input class="input" id="plStart" type="date" value="' + App.esc(p.startDate || '') + '"></div>' +
+        '<div class="field"><label for="plEnd">إلى تاريخ</label>' +
+          '<input class="input" id="plEnd" type="date" value="' + App.esc(p.endDate || '') + '"></div>' +
+      '</div>' +
+      '<div class="field"><label for="plSteps">خطة السير والخطوات</label>' +
+        '<textarea class="textarea" id="plSteps" placeholder="مثال: ٥ آيات جديدة يوميًا + مراجعة ١٠ آيات + تدريب تجويد أسبوعي">' + App.esc(p.steps || '') + '</textarea></div>';
+
+    var root = App.openModal({
+      title: isNew ? 'خطة تعليمية جديدة' : 'تعديل الخطة',
+      body: body,
+      footer: '<button class="btn" data-modal-close>إلغاء</button>' +
+              '<button class="btn btn-primary" id="savePlan">حفظ</button>'
+    });
+
+    root.querySelector('#savePlan').addEventListener('click', function () {
+      var DB2 = App.DB();
+      var rec;
+      if (isNew) { rec = { id: App.uid('pl'), reviews: [], createdAt: App.todayISO() }; DB2.plans.push(rec); }
+      else rec = DB2.plans.filter(function (x) { return x.id === p.id; })[0];
+      rec.studentId = root.querySelector('#plStudent').value;
+      rec.goal = root.querySelector('#plGoal').value.trim();
+      rec.level = root.querySelector('#plLevel').value.trim();
+      rec.status = root.querySelector('#plStatus').value;
+      rec.startDate = root.querySelector('#plStart').value;
+      rec.endDate = root.querySelector('#plEnd').value;
+      rec.steps = root.querySelector('#plSteps').value.trim();
+      App.save(); App.closeModal(); App.rerender(); App.toast(isNew ? 'تمت إضافة الخطة' : 'تم حفظ التعديلات');
+    });
+  }
+
+  function review(p) {
+    if (!p) return;
+    var body =
+      '<div class="grid-2">' +
+        '<div class="field"><label for="rvDate">تاريخ المراجعة</label>' +
+          '<input class="input" id="rvDate" type="date" value="' + App.todayISO() + '"></div>' +
+        '<div class="field"><label for="rvProgress">التقدم</label>' +
+          '<select class="select" id="rvProgress">' +
+          [5, 4, 3, 2, 1].map(function (n) { return '<option value="' + n + '">' + n + '/5</option>'; }).join('') +
+          '</select></div>' +
+      '</div>' +
+      '<div class="field"><label for="rvNote">ملاحظات المراجعة</label>' +
+        '<textarea class="textarea" id="rvNote" placeholder="إيه اللي اتحقق؟ وإيه الخطوة الجاية؟"></textarea></div>' +
+      ((p.reviews || []).length ? '<div class="note">مراجعات سابقة: ' + (p.reviews || []).length + '</div>' : '');
+
+    var root = App.openModal({
+      title: 'إضافة مراجعة للخطة',
+      body: body,
+      footer: '<button class="btn" data-modal-close>إلغاء</button>' +
+              '<button class="btn btn-primary" id="saveRev">حفظ المراجعة</button>'
+    });
+    root.querySelector('#saveRev').addEventListener('click', function () {
+      var DB2 = App.DB();
+      var rec = DB2.plans.filter(function (x) { return x.id === p.id; })[0];
+      if (!rec.reviews) rec.reviews = [];
+      rec.reviews.push({
+        date: root.querySelector('#rvDate').value || App.todayISO(),
+        progress: Number(root.querySelector('#rvProgress').value) || 3,
+        note: root.querySelector('#rvNote').value.trim()
+      });
+      App.save(); App.closeModal(); App.rerender(); App.toast('تمت إضافة المراجعة');
+    });
+  }
+
+  App.planForm = form;
+})();
+
+/* ============ الشكاوى والملاحظات ============ */
+(function () {
+  'use strict';
+
+  var state = { status: 'all', q: '' };
+  var SRC = { student: 'طالب', parent: 'ولي أمر', teacher: 'معلمة', other: 'أخرى' };
+  var ST = { open: 'مفتوحة', progress: 'قيد المعالجة', closed: 'تم الحل' };
+
+  function stChip(k) {
+    if (k === 'closed') return '<span class="chip ok">تم الحل</span>';
+    if (k === 'progress') return '<span class="chip warn">قيد المعالجة</span>';
+    return '<span class="chip bad">مفتوحة</span>';
+  }
+  function personName(c) {
+    if (c.source === 'teacher') return App.teacherName(c.personId);
+    var s = App.studentById(c.personId);
+    return s ? s.name : '—';
+  }
+
+  App.ROUTES.complaints = function (root) {
+    var DB = App.DB();
+    var rows = (DB.complaints || []).slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+    if (state.status !== 'all') rows = rows.filter(function (c) { return (c.status || 'open') === state.status; });
+    if (state.q) {
+      rows = rows.filter(function (c) {
+        return App.matches(c, ['subject', 'description', 'action'], state.q) ||
+          personName(c).toLowerCase().indexOf(state.q.trim().toLowerCase()) > -1;
+      });
+    }
+    var open = (DB.complaints || []).filter(function (c) { return (c.status || 'open') !== 'closed'; }).length;
+
+    var html = '<div class="page-head"><div><div class="page-title">الشكاوى والملاحظات</div>' +
+      '<div class="page-sub">' + (DB.complaints || []).length + ' سجل · ' + open + ' لسه مفتوح</div></div>' +
+      '<button class="btn btn-primary btn-sm" id="addComplaint">+ تسجيل شكوى</button></div>';
+
+    html += '<div class="searchbar"><span class="s-ico">⌕</span>' +
+      '<input class="input" id="cq" type="search" placeholder="ابحث بالموضوع أو الاسم أو الإجراء" value="' + App.esc(state.q) + '"></div>';
+
+    html += '<div class="filters" id="cStatus">' +
+      '<button class="fchip' + (state.status === 'all' ? ' active' : '') + '" data-s="all">الكل</button>' +
+      Object.keys(ST).map(function (k) {
+        return '<button class="fchip' + (state.status === k ? ' active' : '') + '" data-s="' + k + '">' + ST[k] + '</button>';
+      }).join('') + '</div>';
+
+    html += '<div class="btn-row no-print" style="margin-bottom:12px">' +
+      '<button class="btn btn-sm" id="expC">تصدير CSV</button>' +
+      '<button class="btn btn-sm" id="printC">طباعة</button></div>';
+
+    if (!rows.length) {
+      html += '<div class="empty"><strong>مفيش شكاوى مسجلة</strong>أي شكوى أو ملاحظة تتسجل هنا بمشكلتها والإجراء اللي اتاخد.</div>';
+    } else {
+      html += '<div class="list">';
+      rows.forEach(function (c) {
+        html += '<div class="row"><div class="row-main"><div style="min-width:0">' +
+          '<div class="row-title">' + App.esc(c.subject || 'بدون موضوع') + '</div>' +
+          '<div class="row-meta"><span>' + App.prettyDate(c.date) + '</span><span>' +
+            App.esc(SRC[c.source] || 'أخرى') + ': ' + App.esc(personName(c)) + '</span></div>' +
+          '<div style="margin-top:6px">' + stChip(c.status) + '</div>' +
+          (c.description ? '<div class="note" style="margin-top:6px">' + App.esc(c.description) + '</div>' : '') +
+          (c.action ? '<div class="note" style="margin-top:6px"><strong>الإجراء:</strong> ' + App.esc(c.action) + '</div>' : '') +
+          '</div><div class="row-actions">' +
+            ((c.status || 'open') !== 'closed' ? '<button class="icon-btn" data-close="' + c.id + '" title="تم الحل" aria-label="تم الحل">✓</button>' : '') +
+            '<button class="icon-btn" data-edit="' + c.id + '" aria-label="تعديل">✎</button>' +
+            '<button class="icon-btn danger" data-del="' + c.id + '" aria-label="حذف">🗑</button>' +
+          '</div></div></div>';
+      });
+      html += '</div>';
+    }
+
+    root.innerHTML = html;
+    root.querySelector('#addComplaint').addEventListener('click', function () { form(null); });
+    var qEl = root.querySelector('#cq');
+    qEl.addEventListener('input', function () {
+      state.q = qEl.value; var pos = qEl.selectionStart; App.rerender();
+      var nq = document.querySelector('#cq'); if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch (e) {} }
+    });
+    root.querySelectorAll('[data-s]').forEach(function (b) {
+      b.addEventListener('click', function () { state.status = b.getAttribute('data-s'); App.rerender(); });
+    });
+    root.querySelector('#printC').addEventListener('click', function () { window.print(); });
+    root.querySelector('#expC').addEventListener('click', function () {
+      App.exportRows('complaints', ['التاريخ', 'من', 'الاسم', 'الموضوع', 'المشكلة', 'الإجراء', 'الحالة'],
+        rows.map(function (c) { return [c.date, SRC[c.source] || '', personName(c), c.subject || '', c.description || '', c.action || '', ST[c.status || 'open']]; }));
+    });
+    root.querySelectorAll('[data-edit]').forEach(function (b) {
+      b.addEventListener('click', function () { form((App.DB().complaints || []).filter(function (x) { return x.id === b.getAttribute('data-edit'); })[0]); });
+    });
+    root.querySelectorAll('[data-close]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var DB2 = App.DB();
+        var c = DB2.complaints.filter(function (x) { return x.id === b.getAttribute('data-close'); })[0];
+        if (!c) return;
+        c.status = 'closed';
+        c.closedAt = App.todayISO();
+        App.save(); App.rerender(); App.toast('اتقفلت كـ«تم الحل»');
+      });
+    });
+    root.querySelectorAll('[data-del]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.confirmBox('هتمسح السجل ده؟', function () {
+          var DB2 = App.DB();
+          DB2.complaints = DB2.complaints.filter(function (x) { return x.id !== b.getAttribute('data-del'); });
+          App.save(); App.rerender(); App.toast('تم الحذف');
+        }, 'احذف');
+      });
+    });
+  };
+
+  function form(c) {
+    var DB = App.DB();
+    var isNew = !c;
+    c = c || { date: App.todayISO(), source: 'parent', status: 'open' };
+    var students = App.studentOptions(true);
+    var teachers = DB.teachers.slice();
+
+    var body =
+      '<div class="grid-2">' +
+        '<div class="field"><label for="cDate">التاريخ</label>' +
+          '<input class="input" id="cDate" type="date" value="' + App.esc(c.date || App.todayISO()) + '"></div>' +
+        '<div class="field"><label for="cSource">مقدّم الشكوى</label>' +
+          '<select class="select" id="cSource">' +
+            Object.keys(SRC).map(function (k) {
+              return '<option value="' + k + '"' + ((c.source || 'parent') === k ? ' selected' : '') + '>' + SRC[k] + '</option>';
+            }).join('') + '</select></div>' +
+      '</div>' +
+      '<div class="field"><label for="cPerson">الاسم</label><select class="select" id="cPerson">' +
+        students.map(function (s) { return '<option value="' + s.id + '" data-k="student">' + App.esc(s.name) + '</option>'; }).join('') +
+        teachers.map(function (t) { return '<option value="' + t.id + '" data-k="teacher">' + App.esc(t.name) + ' (معلمة)</option>'; }).join('') +
+        '</select></div>' +
+      '<div class="field"><label for="cSubject">الموضوع</label>' +
+        '<input class="input" id="cSubject" value="' + App.esc(c.subject || '') + '" placeholder="مثال: تأخر المعلمة أو شكوى ولي أمر"></div>' +
+      '<div class="field"><label for="cDesc">المشكلة / الملاحظة</label>' +
+        '<textarea class="textarea" id="cDesc" placeholder="تفاصيل المشكلة">' + App.esc(c.description || '') + '</textarea></div>' +
+      '<div class="field"><label for="cAction">الإجراء المتخذ</label>' +
+        '<textarea class="textarea" id="cAction" placeholder="مثال: كلمت المعلمة، واتفقت على تعويض الحصة">' + App.esc(c.action || '') + '</textarea></div>' +
+      '<div class="field"><label for="cStatus">الحالة</label>' +
+        '<select class="select" id="cStatus">' +
+          Object.keys(ST).map(function (k) {
+            return '<option value="' + k + '"' + ((c.status || 'open') === k ? ' selected' : '') + '>' + ST[k] + '</option>';
+          }).join('') + '</select></div>';
+
+    var root = App.openModal({
+      title: isNew ? 'تسجيل شكوى / ملاحظة' : 'تعديل السجل',
+      body: body,
+      footer: '<button class="btn" data-modal-close>إلغاء</button>' +
+              '<button class="btn btn-primary" id="saveC">حفظ</button>'
+    });
+
+    if (!isNew && c.personId) {
+      var opt = root.querySelector('#cPerson option[value="' + c.personId + '"]');
+      if (opt) opt.selected = true;
+    }
+
+    root.querySelector('#saveC').addEventListener('click', function () {
+      var DB2 = App.DB();
+      var rec;
+      if (isNew) { rec = { id: App.uid('cp') }; DB2.complaints.push(rec); }
+      else rec = DB2.complaints.filter(function (x) { return x.id === c.id; })[0];
+      rec.date = root.querySelector('#cDate').value || App.todayISO();
+      rec.source = root.querySelector('#cSource').value;
+      var sel = root.querySelector('#cPerson');
+      rec.personId = sel.value;
+      rec.subject = root.querySelector('#cSubject').value.trim();
+      rec.description = root.querySelector('#cDesc').value.trim();
+      rec.action = root.querySelector('#cAction').value.trim();
+      var prevStatus = rec.status;
+      rec.status = root.querySelector('#cStatus').value;
+      if (rec.status === 'closed' && prevStatus !== 'closed') rec.closedAt = App.todayISO();
+      App.save(); App.closeModal(); App.rerender(); App.toast(isNew ? 'تم تسجيل الشكوى' : 'تم حفظ التعديلات');
+    });
+  }
+
+  App.complaintForm = form;
+})();
+
+/* ============ الحصص التعويضية والتأجيلات وتوثيق الدروس ============ */
+(function () {
+  'use strict';
+
+  var state = { type: 'all', q: '' };
+  var TYPES = { makeup: 'حصة تعويضية', postpone: 'تأجيل', log: 'توثيق درس' };
+
+  function typeChip(k) {
+    if (k === 'makeup') return '<span class="chip ok">حصة تعويضية</span>';
+    if (k === 'postpone') return '<span class="chip warn">تأجيل</span>';
+    return '<span class="chip gold">توثيق درس</span>';
+  }
+
+  App.ROUTES.makeup = function (root) {
+    var DB = App.DB();
+    var rows = (DB.makeup || []).slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+    if (state.type !== 'all') rows = rows.filter(function (r) { return r.type === state.type; });
+    if (state.q) {
+      rows = rows.filter(function (r) {
+        var s = App.studentById(r.studentId);
+        return App.matches(r, ['covered', 'note'], state.q) ||
+          (s && s.name.toLowerCase().indexOf(state.q.trim().toLowerCase()) > -1);
+      });
+    }
+    var counts = { makeup: 0, postpone: 0, log: 0 };
+    (DB.makeup || []).forEach(function (r) { counts[r.type] = (counts[r.type] || 0) + 1; });
+
+    var html = '<div class="page-head"><div><div class="page-title">التعويض والتوثيق</div>' +
+      '<div class="page-sub">' + counts.makeup + ' تعويض · ' + counts.postpone + ' تأجيل · ' + counts.log + ' توثيق درس</div></div>' +
+      '<button class="btn btn-primary btn-sm" id="addMk">+ تسجيل جديد</button></div>';
+
+    html += '<div class="searchbar"><span class="s-ico">⌕</span>' +
+      '<input class="input" id="mq" type="search" placeholder="ابحث باسم الطالب أو الدرس" value="' + App.esc(state.q) + '"></div>';
+
+    html += '<div class="filters" id="mTypes">' +
+      '<button class="fchip' + (state.type === 'all' ? ' active' : '') + '" data-t="all">الكل</button>' +
+      Object.keys(TYPES).map(function (k) {
+        return '<button class="fchip' + (state.type === k ? ' active' : '') + '" data-t="' + k + '">' + TYPES[k] + '</button>';
+      }).join('') + '</div>';
+
+    html += '<div class="btn-row no-print" style="margin-bottom:12px">' +
+      '<button class="btn btn-sm" id="expM">تصدير CSV</button>' +
+      '<button class="btn btn-sm" id="printM">طباعة</button></div>';
+
+    if (!rows.length) {
+      html += '<div class="empty"><strong>مفيش سجلات</strong>سجّلي الحصص التعويضية والتأجيلات، ووثّقي اللي اتدريس في كل حصة.</div>';
+    } else {
+      html += '<div class="list">';
+      rows.forEach(function (r) {
+        var s = App.studentById(r.studentId);
+        html += '<div class="row"><div class="row-main"><div style="min-width:0">' +
+          '<div class="row-title">' + App.esc(s ? s.name : (r.groupId ? App.groupName(r.groupId) : '—')) + '</div>' +
+          '<div class="row-meta"><span>' + App.prettyDate(r.date) + '</span>' +
+            (r.type === 'postpone' && r.originalDate ? '<span>الأصل: ' + App.prettyDate(r.originalDate) + '</span>' : '') +
+            '<span>' + App.esc(App.teacherName(r.teacherId)) + '</span></div>' +
+          '<div style="margin-top:6px">' + typeChip(r.type) + '</div>' +
+          (r.covered ? '<div class="note" style="margin-top:6px"><strong>اللي اتدريس:</strong> ' + App.esc(r.covered) + '</div>' : '') +
+          (r.note ? '<div class="mini" style="margin-top:4px">' + App.esc(r.note) + '</div>' : '') +
+          '</div><div class="row-actions">' +
+            '<button class="icon-btn" data-edit="' + r.id + '" aria-label="تعديل">✎</button>' +
+            '<button class="icon-btn danger" data-del="' + r.id + '" aria-label="حذف">🗑</button>' +
+          '</div></div></div>';
+      });
+      html += '</div>';
+    }
+
+    root.innerHTML = html;
+    root.querySelector('#addMk').addEventListener('click', function () { form(null); });
+    var qEl = root.querySelector('#mq');
+    qEl.addEventListener('input', function () {
+      state.q = qEl.value; var pos = qEl.selectionStart; App.rerender();
+      var nq = document.querySelector('#mq'); if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch (e) {} }
+    });
+    root.querySelectorAll('[data-t]').forEach(function (b) {
+      b.addEventListener('click', function () { state.type = b.getAttribute('data-t'); App.rerender(); });
+    });
+    root.querySelector('#printM').addEventListener('click', function () { window.print(); });
+    root.querySelector('#expM').addEventListener('click', function () {
+      App.exportRows('makeup', ['التاريخ', 'النوع', 'الطالب/المجموعة', 'المعلمة', 'تاريخ الأصل', 'اللي اتدريس', 'ملاحظات'],
+        rows.map(function (r) {
+          var s = App.studentById(r.studentId);
+          return [r.date, TYPES[r.type] || '', s ? s.name : App.groupName(r.groupId), App.teacherName(r.teacherId),
+            r.originalDate || '', r.covered || '', r.note || ''];
+        }));
+    });
+    root.querySelectorAll('[data-edit]').forEach(function (b) {
+      b.addEventListener('click', function () { form((App.DB().makeup || []).filter(function (x) { return x.id === b.getAttribute('data-edit'); })[0]); });
+    });
+    root.querySelectorAll('[data-del]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.confirmBox('هتمسح السجل ده؟', function () {
+          var DB2 = App.DB();
+          DB2.makeup = DB2.makeup.filter(function (x) { return x.id !== b.getAttribute('data-del'); });
+          App.save(); App.rerender(); App.toast('تم الحذف');
+        }, 'احذف');
+      });
+    });
+  };
+
+  function form(r) {
+    var DB = App.DB();
+    var isNew = !r;
+    r = r || { type: 'makeup', date: App.todayISO() };
+    var students = App.studentOptions(true);
+
+    var body =
+      '<div class="field"><label>النوع</label><div class="seg" id="mkType">' +
+        Object.keys(TYPES).map(function (k) {
+          return '<button type="button" data-v="' + k + '" class="' + ((r.type || 'makeup') === k ? 'on' : '') + '">' + TYPES[k] + '</button>';
+        }).join('') + '</div></div>' +
+      '<div class="field"><label for="mkStudent">الطالب</label><select class="select" id="mkStudent">' +
+        '<option value="">— بدون —</option>' +
+        students.map(function (s) {
+          return '<option value="' + s.id + '"' + (r.studentId === s.id ? ' selected' : '') + '>' + App.esc(s.name) + '</option>';
+        }).join('') + '</select></div>' +
+      '<div class="field"><label for="mkGroup">المجموعة (اختياري)</label><select class="select" id="mkGroup">' +
+        '<option value="">—</option>' +
+        DB.groups.map(function (g) {
+          return '<option value="' + g.id + '"' + (r.groupId === g.id ? ' selected' : '') + '>' + App.esc(g.name) + '</option>';
+        }).join('') + '</select></div>' +
+      '<div class="grid-2">' +
+        '<div class="field"><label for="mkDate">تاريخ الحصة</label>' +
+          '<input class="input" id="mkDate" type="date" value="' + App.esc(r.date || App.todayISO()) + '"></div>' +
+        '<div class="field"><label for="mkOrig">تاريخ الحصة الأصلية</label>' +
+          '<input class="input" id="mkOrig" type="date" value="' + App.esc(r.originalDate || '') + '"></div>' +
+      '</div>' +
+      '<div class="field"><label for="mkTeacher">المعلمة</label><select class="select" id="mkTeacher">' +
+        '<option value="">—</option>' +
+        DB.teachers.map(function (t) {
+          return '<option value="' + t.id + '"' + (r.teacherId === t.id ? ' selected' : '') + '>' + App.esc(t.name) + '</option>';
+        }).join('') + '</select></div>' +
+      '<div class="field"><label for="mkCovered">اللي اتدريس في الحصة</label>' +
+        '<textarea class="textarea" id="mkCovered" placeholder="مثال: سورة الملك ١–١٠ حفظ جديد + مراجعة جزء عم">' + App.esc(r.covered || '') + '</textarea></div>' +
+      '<div class="field"><label for="mkNote">ملاحظات</label>' +
+        '<input class="input" id="mkNote" value="' + App.esc(r.note || '') + '" placeholder="سبب التأجيل أو أي ملاحظة"></div>';
+
+    var root = App.openModal({
+      title: isNew ? 'تسجيل تعويض / تأجيل / توثيق' : 'تعديل السجل',
+      body: body,
+      footer: '<button class="btn" data-modal-close>إلغاء</button>' +
+              '<button class="btn btn-primary" id="saveMk">حفظ</button>'
+    });
+
+    var type = r.type || 'makeup';
+    root.querySelectorAll('#mkType button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        type = b.getAttribute('data-v');
+        root.querySelectorAll('#mkType button').forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on');
+      });
+    });
+
+    root.querySelector('#saveMk').addEventListener('click', function () {
+      var DB2 = App.DB();
+      var rec;
+      if (isNew) { rec = { id: App.uid('mk') }; DB2.makeup.push(rec); }
+      else rec = DB2.makeup.filter(function (x) { return x.id === r.id; })[0];
+      rec.type = type;
+      rec.studentId = root.querySelector('#mkStudent').value;
+      rec.groupId = root.querySelector('#mkGroup').value;
+      rec.date = root.querySelector('#mkDate').value || App.todayISO();
+      rec.originalDate = root.querySelector('#mkOrig').value;
+      rec.teacherId = root.querySelector('#mkTeacher').value;
+      rec.covered = root.querySelector('#mkCovered').value.trim();
+      rec.note = root.querySelector('#mkNote').value.trim();
+      App.save(); App.closeModal(); App.rerender(); App.toast('تم الحفظ');
+    });
+  }
+
+  App.makeupForm = form;
+})();
+
+/* ============ التقييم الأولي للطلاب ============ */
+(function () {
+  'use strict';
+
+  var state = { q: '' };
+  var SKILLS = [
+    { k: 'reading', n: 'القراءة' },
+    { k: 'memorization', n: 'الحفظ' },
+    { k: 'tajweed', n: 'التجويد' },
+    { k: 'arabic', n: 'اللغة العربية' }
+  ];
+  function avg(a) {
+    var v = SKILLS.map(function (s) { return Number(a[s.k]) || 0; }).filter(function (x) { return x > 0; });
+    return v.length ? v.reduce(function (x, y) { return x + y; }, 0) / v.length : 0;
+  }
+
+  App.ROUTES.assessment = function (root) {
+    var DB = App.DB();
+    var rows = (DB.initialAssessments || []).slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+    if (state.q) {
+      rows = rows.filter(function (a) {
+        var s = App.studentById(a.studentId);
+        return App.matches(a, ['recommendedLevel', 'notes'], state.q) ||
+          (s && s.name.toLowerCase().indexOf(state.q.trim().toLowerCase()) > -1);
+      });
+    }
+
+    var html = '<div class="page-head"><div><div class="page-title">التقييم الأولي</div>' +
+      '<div class="page-sub">' + (DB.initialAssessments || []).length + ' تقييم · لتحديد مستوى الطالب قبل البدء</div></div>' +
+      '<button class="btn btn-primary btn-sm" id="addAssess">+ تقييم جديد</button></div>';
+
+    html += '<div class="searchbar"><span class="s-ico">⌕</span>' +
+      '<input class="input" id="aq" type="search" placeholder="ابحث باسم الطالب أو المستوى المقترح" value="' + App.esc(state.q) + '"></div>';
+
+    html += '<div class="btn-row no-print" style="margin-bottom:12px">' +
+      '<button class="btn btn-sm" id="expA">تصدير CSV</button>' +
+      '<button class="btn btn-sm" id="printA">طباعة</button></div>';
+
+    if (!rows.length) {
+      html += '<div class="empty"><strong>مفيش تقييمات أولية</strong>سجّلي مستوى الطالب في القراءة والحفظ والتجويد قبل ما يبدأ، وحددي المستوى المناسب.</div>';
+    } else {
+      html += '<div class="list">';
+      rows.forEach(function (a) {
+        var s = App.studentById(a.studentId);
+        html += '<div class="row"><div class="row-main"><div style="min-width:0">' +
+          '<div class="row-title">' + App.esc(s ? s.name : 'طالب محذوف') + '</div>' +
+          '<div class="row-meta"><span>' + App.prettyDate(a.date) + '</span>' +
+            (a.recommendedLevel ? '<span>المستوى المقترح: ' + App.esc(a.recommendedLevel) + '</span>' : '') +
+            '<span>المتوسط ' + avg(a).toFixed(1) + '/5</span></div>' +
+          '<div style="margin-top:8px;display:grid;gap:5px">' +
+          SKILLS.map(function (sk) {
+            var v = Number(a[sk.k]) || 0;
+            return '<div><div class="mini" style="display:flex;justify-content:space-between"><span>' + sk.n + '</span><span>' + v + '/5</span></div>' +
+              '<div class="bar" style="margin-top:2px"><i style="width:' + (v / 5 * 100) + '%"></i></div></div>';
+          }).join('') + '</div>' +
+          (a.notes ? '<div class="note" style="margin-top:8px">' + App.esc(a.notes) + '</div>' : '') +
+          '</div><div class="row-actions">' +
+            (a.recommendedLevel && s && s.level !== a.recommendedLevel ?
+              '<button class="icon-btn" data-apply="' + a.id + '" title="تطبيق المستوى على الطالب" aria-label="تطبيق المستوى">⇩</button>' : '') +
+            '<button class="icon-btn" data-edit="' + a.id + '" aria-label="تعديل">✎</button>' +
+            '<button class="icon-btn danger" data-del="' + a.id + '" aria-label="حذف">🗑</button>' +
+          '</div></div></div>';
+      });
+      html += '</div>';
+    }
+
+    root.innerHTML = html;
+    root.querySelector('#addAssess').addEventListener('click', function () { form(null); });
+    var qEl = root.querySelector('#aq');
+    qEl.addEventListener('input', function () {
+      state.q = qEl.value; var pos = qEl.selectionStart; App.rerender();
+      var nq = document.querySelector('#aq'); if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch (e) {} }
+    });
+    root.querySelector('#printA').addEventListener('click', function () { window.print(); });
+    root.querySelector('#expA').addEventListener('click', function () {
+      App.exportRows('initial-assessment', ['التاريخ', 'الطالب', 'القراءة', 'الحفظ', 'التجويد', 'اللغة العربية', 'المتوسط', 'المستوى المقترح', 'ملاحظات'],
+        rows.map(function (a) {
+          var s = App.studentById(a.studentId);
+          return [a.date, s ? s.name : '', a.reading || '', a.memorization || '', a.tajweed || '', a.arabic || '',
+            avg(a).toFixed(1), a.recommendedLevel || '', a.notes || ''];
+        }));
+    });
+    root.querySelectorAll('[data-edit]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        form((App.DB().initialAssessments || []).filter(function (x) { return x.id === b.getAttribute('data-edit'); })[0]);
+      });
+    });
+    root.querySelectorAll('[data-apply]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var DB2 = App.DB();
+        var a = DB2.initialAssessments.filter(function (x) { return x.id === b.getAttribute('data-apply'); })[0];
+        var s = App.studentById(a.studentId);
+        if (!a || !s) return;
+        App.confirmBox('هيتم تحويل مستوى «' + s.name + '» إلى «' + a.recommendedLevel + '».', function () {
+          s.level = a.recommendedLevel;
+          App.save(); App.rerender(); App.toast('تم تحديث مستوى الطالب');
+        }, 'طبّق');
+      });
+    });
+    root.querySelectorAll('[data-del]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.confirmBox('هتمسح التقييم ده؟', function () {
+          var DB2 = App.DB();
+          DB2.initialAssessments = DB2.initialAssessments.filter(function (x) { return x.id !== b.getAttribute('data-del'); });
+          App.save(); App.rerender(); App.toast('تم الحذف');
+        }, 'احذف');
+      });
+    });
+  };
+
+  function form(a) {
+    var students = App.studentOptions(true);
+    if (!students.length) { App.toast('ضيفي طلاب الأول'); return; }
+    var isNew = !a;
+    a = a || { date: App.todayISO(), reading: 3, memorization: 3, tajweed: 3, arabic: 3 };
+
+    var body =
+      '<div class="grid-2">' +
+        '<div class="field"><label for="aStudent">الطالب</label><select class="select" id="aStudent">' +
+          students.map(function (s) {
+            return '<option value="' + s.id + '"' + (a.studentId === s.id ? ' selected' : '') + '>' + App.esc(s.name) + '</option>';
+          }).join('') + '</select></div>' +
+        '<div class="field"><label for="aDate">التاريخ</label>' +
+          '<input class="input" id="aDate" type="date" value="' + App.esc(a.date || App.todayISO()) + '"></div>' +
+      '</div>' +
+      SKILLS.map(function (sk) {
+        return '<div class="field"><label>' + sk.n + '</label><div class="scale" data-sk="' + sk.k + '">' +
+          [1, 2, 3, 4, 5].map(function (n) {
+            return '<button type="button" data-v="' + n + '" class="' + (Number(a[sk.k]) === n ? 'on' : '') + '">' + n + '</button>';
+          }).join('') + '</div></div>';
+      }).join('') +
+      '<div class="field"><label for="aLevel">المستوى المقترح</label>' +
+        '<input class="input" id="aLevel" list="levelsList2" value="' + App.esc(a.recommendedLevel || '') + '" placeholder="مثال: المستوى الأول">' +
+        '<datalist id="levelsList2">' + ['تمهيدي', 'المستوى الأول', 'المستوى الثاني', 'المستوى الثالث', 'المستوى الرابع', 'المستوى الخامس'].map(function (v) { return '<option value="' + v + '">'; }).join('') + '</datalist></div>' +
+      '<div class="field"><label for="aNotes">ملاحظات</label>' +
+        '<textarea class="textarea" id="aNotes" placeholder="نقاط تحتاج متابعة، خطة البداية">' + App.esc(a.notes || '') + '</textarea></div>';
+
+    var root = App.openModal({
+      title: isNew ? 'تقييم أولي لطالب' : 'تعديل التقييم',
+      body: body,
+      footer: '<button class="btn" data-modal-close>إلغاء</button>' +
+              '<button class="btn btn-primary" id="saveA">حفظ</button>'
+    });
+
+    var picked = {};
+    SKILLS.forEach(function (sk) { picked[sk.k] = Number(a[sk.k]) || 3; });
+    root.querySelectorAll('.scale').forEach(function (sc) {
+      var k = sc.getAttribute('data-sk');
+      sc.querySelectorAll('button').forEach(function (b) {
+        b.addEventListener('click', function () {
+          picked[k] = Number(b.getAttribute('data-v'));
+          sc.querySelectorAll('button').forEach(function (x) { x.classList.remove('on'); });
+          b.classList.add('on');
+        });
+      });
+    });
+
+    root.querySelector('#saveA').addEventListener('click', function () {
+      var DB2 = App.DB();
+      var rec;
+      if (isNew) { rec = { id: App.uid('ia') }; DB2.initialAssessments.push(rec); }
+      else rec = DB2.initialAssessments.filter(function (x) { return x.id === a.id; })[0];
+      rec.studentId = root.querySelector('#aStudent').value;
+      rec.date = root.querySelector('#aDate').value || App.todayISO();
+      SKILLS.forEach(function (sk) { rec[sk.k] = picked[sk.k]; });
+      rec.recommendedLevel = root.querySelector('#aLevel').value.trim();
+      rec.notes = root.querySelector('#aNotes').value.trim();
+      App.save(); App.closeModal(); App.rerender(); App.toast('تم حفظ التقييم');
+    });
+  }
+
+  App.assessForm = form;
+})();
+
+/* ============ التواصل مع أولياء الأمور + أرشيف الشهادات ============ */
+(function () {
+  'use strict';
+
+  var state = { tab: 'logs', q: '' };
+  var CH = { whatsapp: 'واتساب', call: 'مكالمة', meeting: 'مقابلة', message: 'رسالة', other: 'أخرى' };
+
+  App.ROUTES.parents = function (root) {
+    var DB = App.DB();
+    var logs = (DB.parentLogs || []).slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+    var certs = (DB.certificates || []).slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+
+    var html = '<div class="page-head"><div><div class="page-title">أولياء الأمور والشهادات</div>' +
+      '<div class="page-sub">' + logs.length + ' تواصل · ' + certs.length + ' شهادة</div></div>' +
+      '<button class="btn btn-primary btn-sm" id="addItem">+ ' + (state.tab === 'logs' ? 'تواصل جديد' : 'شهادة جديدة') + '</button></div>';
+
+    html += '<div class="seg"><button data-tab="logs" class="' + (state.tab === 'logs' ? 'on' : '') + '">سجل التواصل</button>' +
+      '<button data-tab="certs" class="' + (state.tab === 'certs' ? 'on' : '') + '">أرشيف الشهادات</button></div>';
+
+    html += '<div class="searchbar"><span class="s-ico">⌕</span>' +
+      '<input class="input" id="pq" type="search" placeholder="ابحث بالاسم أو التفاصيل" value="' + App.esc(state.q) + '"></div>';
+
+    html += '<div class="btn-row no-print" style="margin-bottom:12px">' +
+      '<button class="btn btn-sm" id="expP">تصدير CSV</button>' +
+      '<button class="btn btn-sm" id="printP">طباعة</button></div>';
+
+    var q = state.q.trim().toLowerCase();
+    if (state.tab === 'logs') {
+      var lrows = q ? logs.filter(function (l) {
+        var s = App.studentById(l.studentId);
+        return App.matches(l, ['summary', 'nextStep', 'with'], state.q) || (s && s.name.toLowerCase().indexOf(q) > -1);
+      }) : logs;
+      if (!lrows.length) {
+        html += '<div class="empty"><strong>مفيش سجل تواصل</strong>سجّلي كل مكالمة أو رسالة مع ولي الأمر، والخطوة الجاية.</div>';
+      } else {
+        html += '<div class="list">';
+        lrows.forEach(function (l) {
+          var s = App.studentById(l.studentId);
+          html += '<div class="row"><div class="row-main"><div style="min-width:0">' +
+            '<div class="row-title">' + App.esc(s ? s.name : 'طالب محذوف') + '</div>' +
+            '<div class="row-meta"><span>' + App.prettyDate(l.date) + '</span>' +
+              '<span>' + App.esc(CH[l.channel] || 'أخرى') + '</span>' +
+              (l.with ? '<span>مع: ' + App.esc(l.with) + '</span>' : '') + '</div>' +
+            (l.summary ? '<div class="note" style="margin-top:6px">' + App.esc(l.summary) + '</div>' : '') +
+            (l.nextStep ? '<div class="mini" style="margin-top:4px"><strong>الخطوة الجاية:</strong> ' + App.esc(l.nextStep) + '</div>' : '') +
+            '</div><div class="row-actions">' +
+              '<button class="icon-btn" data-edit="' + l.id + '" aria-label="تعديل">✎</button>' +
+              '<button class="icon-btn danger" data-del="' + l.id + '" aria-label="حذف">🗑</button>' +
+            '</div></div></div>';
+        });
+        html += '</div>';
+      }
+    } else {
+      var crows = q ? certs.filter(function (c) {
+        var s = App.studentById(c.studentId);
+        return App.matches(c, ['title', 'note', 'level'], state.q) || (s && s.name.toLowerCase().indexOf(q) > -1);
+      }) : certs;
+      if (!crows.length) {
+        html += '<div class="empty"><strong>مفيش شهادات مؤرشفة</strong>سجّلي كل شهادة بتمنحيها لطالب: الاسم والتاريخ والمستوى.</div>';
+      } else {
+        html += '<div class="list">';
+        crows.forEach(function (c) {
+          var s = App.studentById(c.studentId);
+          html += '<div class="row"><div class="row-main"><div style="min-width:0">' +
+            '<div class="row-title">' + App.esc(c.title || 'شهادة') + '</div>' +
+            '<div class="row-meta"><span>' + App.esc(s ? s.name : 'طالب محذوف') + '</span>' +
+              '<span>' + App.prettyDate(c.date) + '</span>' +
+              (c.level ? '<span>' + App.esc(c.level) + '</span>' : '') + '</div>' +
+            (c.note ? '<div class="note" style="margin-top:6px">' + App.esc(c.note) + '</div>' : '') +
+            '</div><div class="row-actions">' +
+              '<button class="icon-btn" data-edit-c="' + c.id + '" aria-label="تعديل">✎</button>' +
+              '<button class="icon-btn danger" data-del-c="' + c.id + '" aria-label="حذف">🗑</button>' +
+            '</div></div></div>';
+        });
+        html += '</div>';
+      }
+    }
+
+    root.innerHTML = html;
+
+    root.querySelectorAll('[data-tab]').forEach(function (b) {
+      b.addEventListener('click', function () { state.tab = b.getAttribute('data-tab'); App.rerender(); });
+    });
+    root.querySelector('#addItem').addEventListener('click', function () {
+      if (state.tab === 'logs') logForm(null); else certForm(null);
+    });
+    var qEl = root.querySelector('#pq');
+    qEl.addEventListener('input', function () {
+      state.q = qEl.value; var pos = qEl.selectionStart; App.rerender();
+      var nq = document.querySelector('#pq'); if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch (e) {} }
+    });
+    root.querySelector('#printP').addEventListener('click', function () { window.print(); });
+    root.querySelector('#expP').addEventListener('click', function () {
+      if (state.tab === 'logs') {
+        App.exportRows('parent-logs', ['التاريخ', 'الطالب', 'الوسيلة', 'مع', 'ملخص', 'الخطوة الجاية'],
+          logs.map(function (l) {
+            var s = App.studentById(l.studentId);
+            return [l.date, s ? s.name : '', CH[l.channel] || '', l.with || '', l.summary || '', l.nextStep || ''];
+          }));
+      } else {
+        App.exportRows('certificates', ['التاريخ', 'الطالب', 'اسم الشهادة', 'المستوى', 'ملاحظات'],
+          certs.map(function (c) {
+            var s = App.studentById(c.studentId);
+            return [c.date, s ? s.name : '', c.title || '', c.level || '', c.note || ''];
+          }));
+      }
+    });
+    root.querySelectorAll('[data-edit]').forEach(function (b) {
+      b.addEventListener('click', function () { logForm((App.DB().parentLogs || []).filter(function (x) { return x.id === b.getAttribute('data-edit'); })[0]); });
+    });
+    root.querySelectorAll('[data-edit-c]').forEach(function (b) {
+      b.addEventListener('click', function () { certForm((App.DB().certificates || []).filter(function (x) { return x.id === b.getAttribute('data-edit-c'); })[0]); });
+    });
+    root.querySelectorAll('[data-del]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.confirmBox('هتمسح السجل ده؟', function () {
+          var DB2 = App.DB();
+          DB2.parentLogs = DB2.parentLogs.filter(function (x) { return x.id !== b.getAttribute('data-del'); });
+          App.save(); App.rerender(); App.toast('تم الحذف');
+        }, 'احذف');
+      });
+    });
+    root.querySelectorAll('[data-del-c]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        App.confirmBox('هتمسح الشهادة من الأرشيف؟', function () {
+          var DB2 = App.DB();
+          DB2.certificates = DB2.certificates.filter(function (x) { return x.id !== b.getAttribute('data-del-c'); });
+          App.save(); App.rerender(); App.toast('تم الحذف');
+        }, 'احذف');
+      });
+    });
+  };
+
+  function logForm(l) {
+    var students = App.studentOptions(true);
+    if (!students.length) { App.toast('ضيفي طلاب الأول'); return; }
+    var isNew = !l;
+    l = l || { date: App.todayISO(), channel: 'whatsapp' };
+
+    var body =
+      '<div class="field"><label for="plStudent">الطالب</label><select class="select" id="plStudent">' +
+        students.map(function (s) {
+          return '<option value="' + s.id + '"' + (l.studentId === s.id ? ' selected' : '') + '>' + App.esc(s.name) + '</option>';
+        }).join('') + '</select></div>' +
+      '<div class="grid-2">' +
+        '<div class="field"><label for="plDate">التاريخ</label>' +
+          '<input class="input" id="plDate" type="date" value="' + App.esc(l.date || App.todayISO()) + '"></div>' +
+        '<div class="field"><label for="plChannel">وسيلة التواصل</label>' +
+          '<select class="select" id="plChannel">' +
+            Object.keys(CH).map(function (k) {
+              return '<option value="' + k + '"' + ((l.channel || 'whatsapp') === k ? ' selected' : '') + '>' + CH[k] + '</option>';
+            }).join('') + '</select></div>' +
+      '</div>' +
+      '<div class="field"><label for="plWith">مع مين</label>' +
+        '<input class="input" id="plWith" value="' + App.esc(l.with || '') + '" placeholder="مثال: والدة الطالب"></div>' +
+      '<div class="field"><label for="plSummary">ملخص التواصل</label>' +
+        '<textarea class="textarea" id="plSummary" placeholder="إيه اللي اتقال؟">' + App.esc(l.summary || '') + '</textarea></div>' +
+      '<div class="field"><label for="plNext">الخطوة الجاية</label>' +
+        '<input class="input" id="plNext" value="' + App.esc(l.nextStep || '') + '" placeholder="مثال: متابعة الحضور الأسبوع الجاي"></div>';
+
+    var root = App.openModal({
+      title: isNew ? 'تسجيل تواصل مع ولي أمر' : 'تعديل السجل',
+      body: body,
+      footer: '<button class="btn" data-modal-close>إلغاء</button>' +
+              '<button class="btn btn-primary" id="savePL">حفظ</button>'
+    });
+    root.querySelector('#savePL').addEventListener('click', function () {
+      var DB2 = App.DB();
+      var rec;
+      if (isNew) { rec = { id: App.uid('plg') }; DB2.parentLogs.push(rec); }
+      else rec = DB2.parentLogs.filter(function (x) { return x.id === l.id; })[0];
+      rec.studentId = root.querySelector('#plStudent').value;
+      rec.date = root.querySelector('#plDate').value || App.todayISO();
+      rec.channel = root.querySelector('#plChannel').value;
+      rec.with = root.querySelector('#plWith').value.trim();
+      rec.summary = root.querySelector('#plSummary').value.trim();
+      rec.nextStep = root.querySelector('#plNext').value.trim();
+      App.save(); App.closeModal(); App.rerender(); App.toast('تم حفظ التواصل');
+    });
+  }
+
+  function certForm(c) {
+    var students = App.studentOptions(true);
+    if (!students.length) { App.toast('ضيفي طلاب الأول'); return; }
+    var isNew = !c;
+    c = c || { date: App.todayISO() };
+
+    var body =
+      '<div class="field"><label for="cStudent">الطالب</label><select class="select" id="cStudent">' +
+        students.map(function (s) {
+          return '<option value="' + s.id + '"' + (c.studentId === s.id ? ' selected' : '') + '>' + App.esc(s.name) + '</option>';
+        }).join('') + '</select></div>' +
+      '<div class="field"><label for="cTitle">اسم الشهادة</label>' +
+        '<input class="input" id="cTitle" value="' + App.esc(c.title || '') + '" placeholder="مثال: شهادة إتمام جزء عم"></div>' +
+      '<div class="grid-2">' +
+        '<div class="field"><label for="cDate">التاريخ</label>' +
+          '<input class="input" id="cDate" type="date" value="' + App.esc(c.date || App.todayISO()) + '"></div>' +
+        '<div class="field"><label for="cLevel">المستوى / التقدير</label>' +
+          '<input class="input" id="cLevel" value="' + App.esc(c.level || '') + '" placeholder="مثال: ممتاز"></div>' +
+      '</div>' +
+      '<div class="field"><label for="cNote">ملاحظات</label>' +
+        '<textarea class="textarea" id="cNote" placeholder="مكان الشهادة الورقية أو رقمها أو أي ملاحظة">' + App.esc(c.note || '') + '</textarea></div>';
+
+    var root = App.openModal({
+      title: isNew ? 'أرشفة شهادة' : 'تعديل الشهادة',
+      body: body,
+      footer: '<button class="btn" data-modal-close>إلغاء</button>' +
+              '<button class="btn btn-primary" id="saveCert">حفظ</button>'
+    });
+    root.querySelector('#saveCert').addEventListener('click', function () {
+      var DB2 = App.DB();
+      var rec;
+      if (isNew) { rec = { id: App.uid('crt') }; DB2.certificates.push(rec); }
+      else rec = DB2.certificates.filter(function (x) { return x.id === c.id; })[0];
+      rec.studentId = root.querySelector('#cStudent').value;
+      rec.title = root.querySelector('#cTitle').value.trim();
+      rec.date = root.querySelector('#cDate').value || App.todayISO();
+      rec.level = root.querySelector('#cLevel').value.trim();
+      rec.note = root.querySelector('#cNote').value.trim();
+      App.save(); App.closeModal(); App.rerender(); App.toast('تم حفظ الشهادة');
+    });
+  }
+})();
+
+/* ============ التنبيهات والإشعارات ============ */
+(function () {
+  'use strict';
+
+  var LEVEL = { high: 'عاجل', med: 'مهم', low: 'للمتابعة' };
+
+  function dismissed() { return App.DB().dismissedAlerts || []; }
+  function isDismissed(id) { return dismissed().indexOf(id) > -1; }
+
+  function build() {
+    var DB = App.DB();
+    var out = [];
+    var month = App.thisMonth();
+    var today = App.todayISO();
+    var active = DB.students.filter(function (s) { return s.status === 'active'; });
+
+    /* ١. اشتراكات متأخرة */
+    active.forEach(function (s) {
+      var od = App.overdueMonths(s);
+      if (od.length) {
+        out.push({
+          id: 'overdue:' + s.id + ':' + od.join(','),
+          level: od.length >= 2 ? 'high' : 'med',
+          kind: 'اشتراك متأخر',
+          title: s.name + ' — متأخر ' + od.length + ' شهر',
+          detail: 'المستحق: ' + App.money(od.length * Number(s.fee || 0)) + ' · الشهور: ' +
+            od.map(function (m) { return App.monthName(m); }).join('، '),
+          route: 'payments',
+          studentId: s.id
+        });
+      }
+    });
+
+    /* ٢. تجديد الشهر الحالي */
+    active.forEach(function (s) {
+      if (Number(s.fee) > 0 && !App.isPaid(s.id, month) && !App.overdueMonths(s).length) {
+        out.push({
+          id: 'renew:' + s.id + ':' + month,
+          level: 'med',
+          kind: 'تجديد الشهر',
+          title: s.name + ' — اشتراك ' + App.monthName(month) + ' لسه ما اتدفعش',
+          detail: 'المطلوب: ' + App.money(s.fee),
+          route: 'payments',
+          studentId: s.id
+        });
+      }
+    });
+
+    /* ٣. غياب متكرر (٣ غياب أو أكتر في آخر ٣٠ يوم) */
+    var from = App.addDays(today, -30);
+    active.forEach(function (s) {
+      var abs = (DB.attendance || []).filter(function (a) {
+        return a.studentId === s.id && a.status === 'absent' && a.date >= from;
+      });
+      if (abs.length >= 3) {
+        out.push({
+          id: 'absent:' + s.id + ':' + month,
+          level: abs.length >= 5 ? 'high' : 'med',
+          kind: 'غياب متكرر',
+          title: s.name + ' — غاب ' + abs.length + ' مرات في آخر ٣٠ يوم',
+          detail: 'آخر غياب: ' + App.prettyDate(abs.map(function (a) { return a.date; }).sort().pop()),
+          route: 'attendance',
+          studentId: s.id
+        });
+      }
+    });
+
+    /* ٤. تقييمات مستحقة */
+    var tev = App.teacherEvalsOfMonth(month);
+    DB.teachers.filter(function (t) { return t.status === 'active'; }).forEach(function (t) {
+      if (!tev.some(function (e) { return e.teacherId === t.id; })) {
+        out.push({
+          id: 'teval:' + t.id + ':' + month,
+          level: 'low',
+          kind: 'تقييم مستحق',
+          title: 'تقييم ' + App.monthName(month) + ' لسه فاضل: ' + t.name,
+          detail: 'قيّميها على الالتزام وجودة الشرح والتفاعل + خطة تطوير.',
+          route: 'evals',
+          teacherId: t.id
+        });
+      }
+    });
+
+    /* ٥. خطط محتاجة مراجعة */
+    (DB.plans || []).forEach(function (p) {
+      if ((p.status || 'active') !== 'active') return;
+      var rv = (p.reviews || []).slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); })[0];
+      var lastDate = rv ? rv.date : p.startDate;
+      if (lastDate && lastDate <= App.addDays(today, -30)) {
+        var s = App.studentById(p.studentId);
+        out.push({
+          id: 'planrev:' + p.id + ':' + (lastDate || ''),
+          level: 'low',
+          kind: 'مراجعة خطة',
+          title: 'خطة ' + (s ? s.name : 'طالب') + ' محتاجة مراجعة',
+          detail: 'آخر مراجعة: ' + (lastDate ? App.prettyDate(lastDate) : 'لسه مفيش'),
+          route: 'plans',
+          studentId: p.studentId
+        });
+      }
+    });
+
+    /* ٦. شكاوى مفتوحة قديمة */
+    (DB.complaints || []).forEach(function (c) {
+      if ((c.status || 'open') === 'closed') return;
+      if (c.date && c.date <= App.addDays(today, -7)) {
+        out.push({
+          id: 'complaint:' + c.id + ':' + c.date,
+          level: 'med',
+          kind: 'شكوى مفتوحة',
+          title: 'شكوى من ' + App.prettyDate(c.date) + ': ' + (c.subject || 'بدون موضوع'),
+          detail: 'لسه مفتوحة — محتاجة إجراء أو قفل.',
+          route: 'complaints'
+        });
+      }
+    });
+
+    /* ٧. تأجيل محتاج تعويض */
+    var mk = DB.makeup || [];
+    mk.filter(function (r) { return r.type === 'postpone'; }).forEach(function (r) {
+      var done = mk.some(function (x) {
+        return x.type === 'makeup' && x.studentId === r.studentId && x.date >= r.date;
+      });
+      if (!done) {
+        var s = App.studentById(r.studentId);
+        out.push({
+          id: 'makeup:' + r.id,
+          level: 'med',
+          kind: 'محتاج تعويض',
+          title: 'حصة مؤجلة محتاجة تعويض' + (s ? ': ' + s.name : ''),
+          detail: 'تاريخ التأجيل: ' + App.prettyDate(r.date),
+          route: 'makeup'
+        });
+      }
+    });
+
+    return out.filter(function (a) { return !isDismissed(a.id); });
+  }
+
+  App.alerts = build;
+
+  App.ROUTES.alerts = function (root) {
+    var all = build();
+    var counts = { high: 0, med: 0, low: 0 };
+    all.forEach(function (a) { counts[a.level]++; });
+
+    var html = '<div class="page-head"><div><div class="page-title">التنبيهات</div>' +
+      '<div class="page-sub">' + all.length + ' تنبيه · ' + counts.high + ' عاجل</div></div></div>';
+
+    html += '<div class="stats" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px">' +
+      '<div class="stat bad"><div class="stat-num">' + counts.high + '</div><div class="stat-lbl">عاجل</div></div>' +
+      '<div class="stat gold"><div class="stat-num">' + counts.med + '</div><div class="stat-lbl">مهم</div></div>' +
+      '<div class="stat"><div class="stat-num">' + counts.low + '</div><div class="stat-lbl">للمتابعة</div></div></div>';
+
+    if (!all.length) {
+      html += '<div class="okbox">مفيش تنبيهات دلوقتي 👌 كل حاجة متظبطة.</div>';
+    } else {
+      ['high', 'med', 'low'].forEach(function (lvl) {
+        var group = all.filter(function (a) { return a.level === lvl; });
+        if (!group.length) return;
+        html += '<div class="list-sep" style="margin-top:10px">' + LEVEL[lvl] + ' (' + group.length + ')</div><div class="list">';
+        group.forEach(function (a) {
+          html += '<div class="row"><div class="row-main"><div style="min-width:0">' +
+            '<div class="row-title">' + App.esc(a.title) + '</div>' +
+            '<div class="row-meta"><span>' + App.esc(a.kind) + '</span></div>' +
+            '<div class="mini" style="margin-top:4px">' + App.esc(a.detail) + '</div>' +
+            '</div><div class="row-actions" style="flex-direction:column;gap:6px">' +
+              '<button class="btn btn-sm" data-go="' + a.route + '">افتح</button>' +
+              '<button class="btn btn-sm btn-ghost" data-done="' + a.id + '">تم</button>' +
+            '</div></div></div>';
+        });
+        html += '</div>';
+      });
+    }
+
+    html += '<div class="btn-row no-print" style="margin-top:14px">' +
+      '<button class="btn btn-sm" id="expAlerts">تصدير CSV</button>' +
+      '<button class="btn btn-sm" id="printAlerts">طباعة</button>' +
+      ((App.DB().dismissedAlerts || []).length ? '<button class="btn btn-sm btn-ghost" id="resetAlerts">رجّع كل التنبيهات المخفية</button>' : '') + '</div>';
+
+    root.innerHTML = html;
+
+    root.querySelectorAll('[data-go]').forEach(function (b) {
+      b.addEventListener('click', function () { App.route(b.getAttribute('data-go')); });
+    });
+    root.querySelectorAll('[data-done]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var DB2 = App.DB();
+        if (!DB2.dismissedAlerts) DB2.dismissedAlerts = [];
+        DB2.dismissedAlerts.push(b.getAttribute('data-done'));
+        App.save(); App.rerender(); App.toast('تم إخفاء التنبيه');
+      });
+    });
+    root.querySelector('#printAlerts').addEventListener('click', function () { window.print(); });
+    root.querySelector('#expAlerts').addEventListener('click', function () {
+      App.exportRows('alerts', ['الأولوية', 'النوع', 'التنبيه', 'التفاصيل'],
+        all.map(function (a) { return [LEVEL[a.level], a.kind, a.title, a.detail]; }));
+    });
+    var rs = root.querySelector('#resetAlerts');
+    if (rs) rs.addEventListener('click', function () {
+      var DB2 = App.DB();
+      DB2.dismissedAlerts = [];
+      App.save(); App.rerender(); App.toast('رجّعت التنبيهات');
+    });
+  };
+})();
+
+/* ============ التقارير التحليلية ============ */
+(function () {
+  'use strict';
+
+  function monthsBack(n) {
+    var out = [], m = App.thisMonth();
+    for (var i = 0; i < n; i++) { out.unshift(m); m = App.prevMonth(m); }
+    return out;
+  }
+
+  function bar(pct, gold) {
+    pct = Math.max(0, Math.min(100, Math.round(pct || 0)));
+    return '<div class="bar' + (gold ? ' gold' : '') + '" style="margin-top:4px"><i style="width:' + pct + '%"></i></div>';
+  }
+
+  App.ROUTES.analytics = function (root) {
+    var DB = App.DB();
+    var months = monthsBack(6);
+    var active = DB.students.filter(function (s) { return s.status === 'active'; });
+
+    /* حضور شهري */
+    var att = months.map(function (m) {
+      var st = App.monthStats(m);
+      return { m: m, rate: st.rate, sessions: st.sessions, total: st.total };
+    });
+
+    /* حفظ شهري */
+    var hifz = months.map(function (m) {
+      var recs = (DB.hifz || []).filter(function (r) { return App.monthOf(r.date) === m; });
+      var avg = recs.length ? recs.reduce(function (a, r) { return a + (Number(r.mastery) || 0); }, 0) / recs.length : 0;
+      return { m: m, count: recs.length, avg: avg };
+    });
+
+    /* أداء المعلمات */
+    var tperf = DB.teachers.map(function (t) {
+      var evs = (DB.teacherEvals || []).filter(function (e) { return e.teacherId === t.id; });
+      var avg = evs.length ? evs.reduce(function (a, e) { return a + App.evalAvg(e); }, 0) / evs.length : null;
+      var improved = evs.filter(function (e) { return e.beforeScore && e.afterScore && Number(e.afterScore) > Number(e.beforeScore); }).length;
+      return { t: t, avg: avg, count: evs.length, improved: improved };
+    }).filter(function (x) { return x.avg != null; })
+      .sort(function (a, b) { return b.avg - a.avg; });
+
+    /* نسب الإنجاز */
+    var withPlan = active.filter(function (s) {
+      return (DB.plans || []).some(function (p) { return p.studentId === s.id && (p.status || 'active') === 'active'; });
+    }).length;
+    var overdueCount = active.filter(function (s) { return App.overdueMonths(s).length; }).length;
+    var st = App.monthStats(App.thisMonth());
+    var due = active.reduce(function (a, s) { return a + (Number(s.fee) || 0); }, 0);
+    var collected = (DB.payments || []).filter(function (p) { return p.month === App.thisMonth(); })
+      .reduce(function (a, p) { return a + (Number(p.amount) || 0); }, 0);
+    var collectRate = due ? Math.round(collected / due * 100) : 0;
+
+    /* طلاب محتاجين متابعة */
+    var from = App.addDays(App.todayISO(), -30);
+    var watch = active.map(function (s) {
+      var abs = (DB.attendance || []).filter(function (a) { return a.studentId === s.id && a.status === 'absent' && a.date >= from; }).length;
+      var hz = (DB.hifz || []).filter(function (r) { return r.studentId === s.id; });
+      var lastM = hz.length ? hz.map(function (r) { return Number(r.mastery) || 0; }).reduce(function (a, b) { return a + b; }, 0) / hz.length : null;
+      return { s: s, abs: abs, mastery: lastM };
+    }).filter(function (x) { return x.abs >= 2 || (x.mastery != null && x.mastery < 3); })
+      .sort(function (a, b) { return b.abs - a.abs; }).slice(0, 8);
+
+    var html = '<div class="page-head"><div><div class="page-title">تقارير تحليلية</div>' +
+      '<div class="page-sub">آخر ٦ شهور · ' + App.monthName(App.thisMonth()) + '</div></div></div>';
+
+    html += '<div class="stats" style="margin-bottom:14px">' +
+      '<div class="stat ok"><div class="stat-num">' + (st.rate == null ? '—' : st.rate + '%') + '</div><div class="stat-lbl">حضور الشهر</div></div>' +
+      '<div class="stat gold"><div class="stat-num">' + collectRate + '%</div><div class="stat-lbl">نسبة التحصيل</div></div>' +
+      '<div class="stat"><div class="stat-num">' + (active.length ? Math.round(withPlan / active.length * 100) : 0) + '%</div><div class="stat-lbl">طلاب عندهم خطة</div></div>' +
+      '<div class="stat ' + (overdueCount ? 'bad' : 'ok') + '"><div class="stat-num">' + overdueCount + '</div><div class="stat-lbl">طلاب متأخرين</div></div>' +
+      '</div>';
+
+    /* حضور شهري */
+    html += '<div class="section"><div class="section-title" style="margin-bottom:10px">نسبة الحضور شهريًا</div><div class="card">';
+    if (!att.some(function (a) { return a.total; })) {
+      html += '<p class="muted small">لسه مفيش حضور مسجّل في الشهور دي.</p>';
+    } else {
+      att.forEach(function (a) {
+        html += '<div style="margin-bottom:10px"><div class="mini" style="display:flex;justify-content:space-between">' +
+          '<span>' + App.monthName(a.m) + '</span><span>' + (a.rate == null ? '—' : a.rate + '%') +
+          ' <span class="muted">(' + a.sessions + ' يوم)</span></span></div>' + bar(a.rate) + '</div>';
+      });
+    }
+    html += '</div></div>';
+
+    /* حفظ */
+    html += '<div class="section"><div class="section-title" style="margin-bottom:10px">متابعة الحفظ شهريًا</div><div class="card">';
+    if (!hifz.some(function (h) { return h.count; })) {
+      html += '<p class="muted small">لسه مفيش تسجيلات حفظ. سجّليها من قسم «متابعة الحفظ».</p>';
+    } else {
+      var maxC = Math.max.apply(null, hifz.map(function (h) { return h.count; })) || 1;
+      hifz.forEach(function (h) {
+        html += '<div style="margin-bottom:10px"><div class="mini" style="display:flex;justify-content:space-between">' +
+          '<span>' + App.monthName(h.m) + '</span><span>' + h.count + ' تسجيل · إتقان ' + (h.count ? h.avg.toFixed(1) : '—') + '/5</span></div>' +
+          bar(h.count / maxC * 100, true) + '</div>';
+      });
+    }
+    html += '</div></div>';
+
+    /* أداء المعلمات */
+    html += '<div class="section"><div class="section-title" style="margin-bottom:10px">أداء المعلمات</div>';
+    if (!tperf.length) {
+      html += '<div class="empty"><strong>مفيش تقييمات معلمات</strong>قيّمي المعلمات عشان يظهر أداء كل واحدة هنا.</div>';
+    } else {
+      html += '<div class="card">';
+      tperf.forEach(function (x) {
+        html += '<div style="margin-bottom:10px"><div class="mini" style="display:flex;justify-content:space-between">' +
+          '<span>' + App.esc(x.t.name) + '</span><span>' + x.avg.toFixed(1) + '/5 · ' + x.count + ' تقييم' +
+          (x.improved ? ' · ' + x.improved + ' تحسّن بعد التطوير' : '') + '</span></div>' + bar(x.avg / 5 * 100, true) + '</div>';
+      });
+      html += '</div>';
+    }
+    html += '</div>';
+
+    /* طلاب محتاجين متابعة */
+    html += '<div class="section"><div class="section-title" style="margin-bottom:10px">طلاب محتاجين متابعة</div>';
+    if (!watch.length) {
+      html += '<div class="okbox">مفيش طالب عليه علامة خطر دلوقتي.</div>';
+    } else {
+      html += '<div class="list">';
+      watch.forEach(function (w) {
+        html += '<div class="row"><div class="row-main"><div><div class="row-title">' + App.esc(w.s.name) + '</div>' +
+          '<div class="row-meta"><span>' + App.esc(App.groupName(w.s.groupId)) + '</span>' +
+          (w.abs ? '<span>غياب ' + w.abs + ' في ٣٠ يوم</span>' : '') +
+          (w.mastery != null ? '<span>متوسط الإتقان ' + w.mastery.toFixed(1) + '/5</span>' : '') + '</div></div></div></div>';
+      });
+      html += '</div>';
+    }
+    html += '</div>';
+
+    html += '<div class="btn-row no-print" style="margin-top:14px">' +
+      '<button class="btn btn-sm" id="expAn">تصدير الملخص CSV</button>' +
+      '<button class="btn btn-sm" id="printAn">طباعة</button></div>';
+
+    root.innerHTML = html;
+
+    root.querySelector('#printAn').addEventListener('click', function () { window.print(); });
+    root.querySelector('#expAn').addEventListener('click', function () {
+      var rows = [];
+      att.forEach(function (a) { rows.push(['حضور ' + App.monthName(a.m), a.rate == null ? '' : a.rate + '%', a.sessions + ' يوم']); });
+      hifz.forEach(function (h) { rows.push(['حفظ ' + App.monthName(h.m), h.count + ' تسجيل', h.count ? h.avg.toFixed(1) + '/5' : '']); });
+      tperf.forEach(function (x) { rows.push(['أداء ' + x.t.name, x.avg.toFixed(1) + '/5', x.count + ' تقييم']); });
+      rows.push(['نسبة التحصيل', collectRate + '%', '']);
+      rows.push(['طلاب عندهم خطة', (active.length ? Math.round(withPlan / active.length * 100) : 0) + '%', '']);
+      App.exportRows('analytics', ['البند', 'القيمة', 'تفاصيل'], rows);
+    });
+  };
+})();
+
 /* ============ التقارير والنسخ الاحتياطي ============ */
 (function () {
   'use strict';
@@ -1896,6 +3518,7 @@
 
   App.reportState = state;
 })();
+
 /* ============ الإعدادات ============ */
 (function () {
   'use strict';
@@ -1953,6 +3576,7 @@
     });
   };
 })();
+
 /* ============ بدء التشغيل + الأمثلة ============ */
 (function () {
   'use strict';
@@ -1988,3 +3612,4 @@
     document.addEventListener('DOMContentLoaded', function () { seed(); applyBrand(); App.boot(); });
   } else { seed(); applyBrand(); App.boot(); }
 })();
+

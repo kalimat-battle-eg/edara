@@ -1,15 +1,24 @@
 /* خدمة العمل دون اتصال — نظام إدارة الأكاديمية */
-var CACHE = 'edara-v1';
+var CACHE = 'edara-v2';
 var ASSETS = [
   './',
   'index.html',
   'styles.css',
-  'app.js',
   'manifest.webmanifest',
   'icon-192.png',
   'icon-512.png',
-  'arabic.woff2',
-  'latin.woff2'
+  'fonts/arabic.woff2',
+  'fonts/latin.woff2',
+  'js/core.js',
+  'js/dashboard.js',
+  'js/students.js',
+  'js/teachers.js',
+  'js/groups.js',
+  'js/attendance.js',
+  'js/evals.js',
+  'js/payments.js',
+  'js/reports.js',
+  'js/boot.js'
 ];
 
 self.addEventListener('install', function (e) {
