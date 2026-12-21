@@ -3974,6 +3974,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       var html = '<div class="page-head"><div><div class="page-title">حسابات النظام</div>' +
         '<div class="page-sub">' + users.length + ' حساب · كل دور بيشوف بياناته بس</div></div></div>';
       html += '<div class="card" style="margin-bottom:12px"><div class="section-title" style="margin-bottom:8px">إضافة / تعديل حساب</div>' +
+        '<p class="mini" style="margin-bottom:10px">كتابة يوزر موجود + كلمة سر جديدة = <b>تغيير كلمة السر</b> للحساب ده (من غير ما يتغير دوره). يوزر جديد = حساب جديد.</p>' +
         '<div class="grid-2">' +
         '<div class="field"><label for="uName">اسم المستخدم</label><input class="input" id="uName" placeholder="مثال: super"></div>' +
         '<div class="field"><label for="uPass">كلمة المرور</label><input class="input" id="uPass" placeholder="8 حروف على الأقل"></div>' +
@@ -4033,8 +4034,16 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
           teacherId: root.querySelector('#uTeacher').value || null
         };
         if (!body.username) { App.toast('اكتبي اسم المستخدم'); return; }
+        var me = state.user || {};
+        if (me.username && body.username.toLowerCase() === String(me.username).toLowerCase()) {
+          /* تعديل حسابك إنتي: الدور وربط المعلمة بيفضلوا زي ما هما */
+          body.role = me.role;
+          body.teacherId = me.teacherId || null;
+          if (!body.password) App.toast('تعديل حسابك — الدور محفوظ زي ما هو');
+        }
         request('/api/users', { method: 'POST', body: body }).then(function (res) {
           if (res.status === 200) { App.toast('تم حفظ الحساب'); renderUsers(root); }
+          else if (res.data && res.data.error === 'cannot_change_own_role') App.toast('مش مسموح تغيّري دور حسابك إنتي');
           else App.toast(res.data && res.data.error === 'weak_password' ? 'كلمة المرور قصيرة (٨ حروف على الأقل)' : 'تعذّر الحفظ');
         });
       });
@@ -4358,4 +4367,4 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
 })();
 
 
-/* build-marker: edara-footer-2026-12-22 */
+/* build-marker: edara-ownrole-2026-12-22 */
