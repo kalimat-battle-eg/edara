@@ -1,0 +1,9 @@
+name = "edara-api"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+account_id = "2c76f20af9278d40d4fdd27d2cdcea2e"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "edara-db"
+database_id = "2db1bd67-9149-4ac9-b303-4e59d343456f"
