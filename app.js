@@ -472,7 +472,7 @@
     if (cs) cs.addEventListener('click', function () {
       App.confirmBox('هتمسح الأمثلة التجريبية بس. بياناتك الحقيقية مش هتتأثر.', function () {
         var DB2 = App.DB();
-        ['students', 'teachers', 'attendance', 'teacherEvals', 'studentEvals'].forEach(function (tbl) {
+        ['students', 'teachers', 'groups', 'attendance', 'teacherEvals', 'studentEvals', 'payments'].forEach(function (tbl) {
           DB2[tbl] = DB2[tbl].filter(function (r) { return !r.sample; });
         });
         DB2.seeded = true;
