@@ -1,5 +1,5 @@
 /* خدمة العمل دون اتصال — نظام إدارة الأكاديمية */
-var CACHE = 'edara-v3';
+var CACHE = 'edara-v6';
 var ASSETS = [
   './',
   'index.html',

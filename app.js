@@ -3664,7 +3664,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
         CLOUD_TABLES.some(function (t) { return (r.data.tables[t] || []).length > 0; });
       var localHas = hasLocalData();
       if (!serverHas && localHas) {
-        return migrate(localPayload()).then(function () { return pull(true); });
+        return migrate(localPayload()).then(function () { return pull(false); });
       }
       if (!localHas) return pull(true);
       if (!serverHas && !localHas) return true;
@@ -3672,8 +3672,8 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       return new Promise(function (resolve) {
         App.openModal({
           title: 'فيه بيانات في الاتنين',
-          body: '<p style="font-size:15px">على الجهاز ده فيه بيانات، وعلى السيرفر كمان فيه بيانات. تحبي نفتح بيانات السيرفر (بيانات الجهاز هتتغيّر)، ولا نرفع بيانات الجهاز للسيرفر؟</p>' +
-            '<p class="mini">أي حاجة هتتغيّر، خدي نسخة احتياطية الأول من شاشة «النسخ الاحتياطي».</p>',
+          body: '<p style="font-size:15px">على الجهاز ده فيه بيانات، وعلى السيرفر كمان فيه بيانات. تحبي نفتح بيانات السيرفر (بيانات الجهاز هتتغيّر وتتبدّل ببيانات السيرفر)، ولا نرفع بيانات الجهاز للسيرفر؟</p>' +
+            '<p class="mini">لو اخترتِ «بيانات السيرفر»، سجلات الجهاز اللي مش على السيرفر هتتشال من على الجهاز — القرار ده بتاخديه بنفسك. خدي نسخة احتياطية الأول من شاشة «النسخ الاحتياطي».</p>',
           footer: '<button class="btn" id="useServer">افتحي بيانات السيرفر</button>' +
                   '<button class="btn btn-primary" id="useLocal">ارفعي بيانات الجهاز</button>',
           onMount: function (root) {
@@ -3690,27 +3690,70 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     });
   }
 
-  function logout() {
+  function doLogout(wipeLocal) {
     var t = state.token;
     clearSession();
-    try { App.setDB(App.blank()); App.saveLocalOnly(); } catch (e) {}
+    if (wipeLocal) {
+      try { App.setDB(App.blank()); App.saveLocalOnly(); } catch (e) {}
+    }
     var done = function () { location.reload(); };
     if (!t) { done(); return; }
     var call = request('/api/logout', { method: 'POST' }, 0);
     Promise.race([call, new Promise(function (r) { setTimeout(r, 1500); })]).then(done, done);
   }
 
-  /* ---------- مزامنة ---------- */
+  function logout() {
+    App.openModal({
+      title: 'تسجيل الخروج',
+      body: '<p style="font-size:15.5px">تحبي تمسحي بيانات الجهاز كمان؟</p>' +
+        '<p class="mini">النظام عمره ما بيمسح بياناتك من نفسه. المسح هنا يدوي بقرارك. لو البيانات اترحّلت للسيرفر، مسحها من الجهاز آمن — ولو مش متأكدة، سيبها.</p>',
+      footer: '<button class="btn" data-modal-close>إلغاء</button>' +
+              '<button class="btn btn-primary" id="lgKeep">خروج وأسيب البيانات</button>' +
+              '<button class="btn btn-danger" id="lgWipe">خروج وامسح بيانات الجهاز</button>',
+      onMount: function (root) {
+        root.querySelector('#lgKeep').addEventListener('click', function () { App.closeModal(); doLogout(false); });
+        root.querySelector('#lgWipe').addEventListener('click', function () {
+          App.openModal({
+            title: 'تأكيد المسح',
+            body: '<p style="font-size:15.5px">متأكدة؟ بيانات الجهاز هتتمسح نهائيًا ومش هترجع إلا من نسخة احتياطية.</p>',
+            footer: '<button class="btn" data-modal-close>رجوع</button>' +
+                    '<button class="btn btn-danger" id="lgYes">امسحي واخرجي</button>',
+            onMount: function (r2) {
+              r2.querySelector('#lgYes').addEventListener('click', function () { App.closeModal(); doLogout(true); });
+            }
+          });
+        });
+      }
+    });
+  }
+
+  /* ---------- مزامنة ----------
+     القاعدة: مفيش حذف تلقائي لبيانات الجهاز.
+     الافتراضي «دمج»: سجلات السيرفر بتيجي، وأي سجل موجود على الجهاز وبس بيفضل مكانه.
+     الاستبدال الكامل (replaceAll) بيحصل بس لما صاحبة الأكاديمية تختاره بنفسها. */
+  function mergeRows(local, remote) {
+    var map = {}, order = [];
+    (local || []).forEach(function (r) {
+      if (!r || !r.id) return;
+      if (!map[r.id]) order.push(r.id);
+      map[r.id] = r;
+    });
+    (remote || []).forEach(function (r) {
+      if (!r || !r.id) return;
+      if (!map[r.id]) order.push(r.id);
+      map[r.id] = r;
+    });
+    return order.map(function (id) { return map[id]; });
+  }
+
   function pull(replaceAll) {
     return request('/api/data').then(function (r) {
       if (r.status === 401) { clearSession(); return false; }
       if (r.status !== 200 || !r.data.tables) return false;
       var DB = App.DB();
       CLOUD_TABLES.forEach(function (t) {
-        if (Array.isArray(r.data.tables[t])) {
-          if (replaceAll) DB[t] = r.data.tables[t];
-          else DB[t] = r.data.tables[t];
-        }
+        if (!Array.isArray(r.data.tables[t])) return;
+        DB[t] = replaceAll ? r.data.tables[t] : mergeRows(DB[t], r.data.tables[t]);
       });
       state.lastSync = new Date();
       App.saveLocalOnly();
@@ -3789,6 +3832,81 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     root.querySelector('#lgPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
   }
 
+  /* ---------- لوحة حالة النظام (للمالكة) ---------- */
+  var TBL_LABEL = {
+    students: 'الطالبات', teachers: 'المعلمات', groups: 'الحلقات', attendance: 'الحضور',
+    teacherEvals: 'تقييم المعلمات', studentEvals: 'تقييم الطالبات', payments: 'المدفوعات',
+    hifz: 'الحفظ', plans: 'الخطط', complaints: 'الشكاوى', makeup: 'التعويضات',
+    initialAssessments: 'التقييم المبدئي', parentLogs: 'تواصل أولياء الأمور',
+    certificates: 'الشهادات', dismissedAlerts: 'تنبيهات مغلقة'
+  };
+  var ACTION_LABEL = {
+    login: 'دخول ناجح', login_failed: 'محاولة فاشلة', user_create: 'إنشاء حساب',
+    user_update: 'تعديل حساب', restore: 'استعادة نسخة', push: 'رفع بيانات'
+  };
+
+  function fmtTime(iso) {
+    try {
+      var d = new Date(iso);
+      var p = function (n) { return (n < 10 ? '0' : '') + n; };
+      return p(d.getDate()) + '/' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    } catch (e) { return iso; }
+  }
+
+  function loadSystemPanels(root) {
+    var stats = root.querySelector('#sysStats');
+    request('/api/stats').then(function (r) {
+      if (!stats) return;
+      if (r.status !== 200 || !r.data.records) { stats.innerHTML = 'تعذّر جلب الأرقام'; return; }
+      var d = r.data, total = 0;
+      var rows = Object.keys(TBL_LABEL).map(function (t) {
+        var n = d.records[t] || 0; total += n;
+        return '<div class="kv"><span>' + TBL_LABEL[t] + '</span><b style="font-variant-numeric:tabular-nums">' + n + '</b></div>';
+      }).join('');
+      stats.innerHTML = '<div class="kv"><span><b>إجمالي السجلات</b></span><b>' + total + '</b></div>' + rows +
+        '<div class="kv"><span>حسابات الدخول</span><b>' + d.users + '</b></div>' +
+        '<div class="kv"><span>جلسات مفتوحة</span><b>' + d.sessions + '</b></div>' +
+        '<div class="mini" style="margin-top:6px">آخر تحديث: ' + fmtTime(d.serverTime) + '</div>';
+    });
+
+    var audit = root.querySelector('#sysAudit');
+    request('/api/audit').then(function (r) {
+      if (!audit) return;
+      var evs = (r.data && r.data.events) || [];
+      if (r.status !== 200) { audit.innerHTML = 'تعذّر جلب السجل'; return; }
+      if (!evs.length) { audit.innerHTML = 'مفيش محاولات مسجّلة.'; return; }
+      audit.innerHTML = evs.slice(0, 12).map(function (e) {
+        var bad = e.action === 'login_failed';
+        return '<div class="kv"><span style="color:' + (bad ? '#b42318' : '#067647') + '">' +
+          (ACTION_LABEL[e.action] || e.action) + ' · ' + App.esc(e.detail || '') + '</span>' +
+          '<span class="mini">' + fmtTime(e.at) + '</span></div>';
+      }).join('') + '<div class="mini" style="margin-top:6px">آخر ' + Math.min(12, evs.length) + ' من ' + evs.length + ' حدث.</div>';
+    });
+
+    var sess = root.querySelector('#sysSessions');
+    request('/api/sessions').then(function (r) {
+      if (!sess) return;
+      var list = (r.data && r.data.sessions) || [];
+      if (r.status !== 200) { sess.innerHTML = 'تعذّر جلب الجلسات'; return; }
+      if (!list.length) { sess.innerHTML = 'مفيش جلسات مفتوحة.'; return; }
+      sess.innerHTML = list.map(function (x) {
+        return '<div class="kv"><span>' + App.esc(x.name || x.username || x.user_id) + ' · ' + x.n + ' جلسة</span>' +
+          '<button class="btn btn-sm btn-ghost" data-revoke="' + App.esc(x.user_id) + '">إلغاء الجلسات</button></div>';
+      }).join('');
+      sess.querySelectorAll('[data-revoke]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var uid = b.getAttribute('data-revoke');
+          App.confirmBox('هتطلع كل الأجهزة المفتوحة على الحساب ده. تحبي نكمل؟', function () {
+            request('/api/revoke-sessions', { method: 'POST', body: { userId: uid } }).then(function (res) {
+              App.toast(res.status === 200 ? 'اتلغت ' + (res.data.removed || 0) + ' جلسة' : 'تعذّر الإلغاء');
+              loadSystemPanels(root);
+            });
+          }, 'إلغاء الجلسات');
+        });
+      });
+    });
+  }
+
   /* ---------- إدارة المستخدمين (للمالكة) ---------- */
   function renderUsers(root) {
     request('/api/users').then(function (r) {
@@ -3821,7 +3939,16 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       });
       html += '</div>';
 
+      html += '<div class="card" style="margin-top:12px"><div class="section-title" style="margin-bottom:8px">حالة قاعدة البيانات على السيرفر</div>' +
+        '<div id="sysStats" class="mini">بنجيب الأرقام…</div></div>';
+      html += '<div class="card" style="margin-top:12px"><div class="section-title" style="margin-bottom:8px">آخر محاولات الدخول</div>' +
+        '<div id="sysAudit" class="mini">بنجيب السجل…</div></div>';
+      html += '<div class="card" style="margin-top:12px"><div class="section-title" style="margin-bottom:8px">الجلسات المفتوحة</div>' +
+        '<div id="sysSessions" class="mini">بنجيب الجلسات…</div>' +
+        '<div class="mini" style="margin-top:8px">الجلسة بتقعد ٣٠ يوم وبتتجدد تلقائيًا مع كل استخدام. «إلغاء الجلسات» بيطلّع الحساب من كل الأجهزة.</div></div>';
+
       root.innerHTML = html;
+      loadSystemPanels(root);
       root.querySelector('#uSave').addEventListener('click', function () {
         var body = {
           username: root.querySelector('#uName').value.trim(),
@@ -3911,7 +4038,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     apiBase: apiBase, cfg: cfg,
     login: login, logout: logout, pull: pull, pushNow: pushNow,
     schedulePush: schedulePush, loadSession: loadSession, clearSession: clearSession,
-    renderLogin: renderLogin, renderUsers: renderUsers, migrate: migrate,
+    renderLogin: renderLogin, renderUsers: renderUsers, migrate: migrate, mergeRows: mergeRows,
     downloadServerBackup: downloadServerBackup,
     canSee: canSee, applyRoleToNav: applyRoleToNav,
     request: request
@@ -3976,6 +4103,16 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
         '<div id="migrateOut" class="mini" style="margin-top:8px"></div></div>';
     }
 
+    var _db = App.DB();
+    var _localRows = ['students','teachers','groups','attendance','payments','hifz','plans',
+      'complaints','makeup','initialAssessments','parentLogs','certificates'].reduce(function (n, t) {
+      return n + (_db[t] || []).length;
+    }, 0);
+    html += '<div class="card" style="margin-bottom:12px"><div class="section-title" style="margin-bottom:8px">بيانات الجهاز</div>' +
+      '<div class="kv"><span>سجلات محفوظة على الجهاز ده</span><b>' + _localRows + '</b></div>' +
+      '<div class="mini" style="margin:8px 0 10px">النظام عمره ما بيمسح بياناتك من نفسه — لا بعد الترحيل ولا بعد الدخول. المسح هنا يدوي بقرارك، والأفضل تعمليه بعد ما تتأكدي إن البيانات على السيرفر.</div>' +
+      '<button class="btn btn-sm btn-danger btn-block" id="wipeLocal">امسحي بيانات الجهاز</button></div>';
+
     html += '<div class="card"><div class="section-title" style="margin-bottom:8px">استيراد بيانات</div>' +
       '<p class="small muted" style="margin-bottom:10px">لو عندك ملف بيانات جاهز (JSON) تقدري تدخليه هنا بدل الكتابة بالإيد.</p>' +
       App.importWidgetHtml() + '</div>';
@@ -4036,9 +4173,22 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
         }).join('');
         out.innerHTML = '<div class="' + (res.ok && !res.rejected.length ? 'okbox' : 'badbox') + '">' +
           (res.ok ? 'تم الترحيل' : 'الترحيل فيه مشاكل') +
-          (res.rejected.length ? ' · سجلات مرفوضة: ' + res.rejected.length : '') + '</div>' + lines;
+          (res.rejected.length ? ' · سجلات مرفوضة: ' + res.rejected.length : '') + '</div>' + lines +
+          '<div class="mini" style="margin-top:8px">بيانات الجهاز زي ما هي — مفيش حاجة اتمسحت. تقدر ترفعي نفس البيانات تاني ومش هتتكرر (النظام بيحدّث بنفس المعرّف).</div>';
         App.toast('خلص الترحيل');
       });
+    });
+
+    var wl = root.querySelector('#wipeLocal');
+    if (wl) wl.addEventListener('click', function () {
+      App.confirmBox('ده هيمسح كل البيانات المحفوظة على الجهاز ده. لو لسه ما اترحّلتش للسيرفر هتضيع. تحبي نكمل؟', function () {
+        App.confirmBox('تأكيد أخير: امسحي بيانات الجهاز نهائيًا؟', function () {
+          App.setDB(App.blank());
+          App.saveLocalOnly();
+          App.toast('اتمسحت بيانات الجهاز');
+          location.reload();
+        }, 'امسحي نهائيًا');
+      }, 'امسحي');
     });
 
     root.querySelector('#saveSettings').addEventListener('click', function () {
@@ -4117,3 +4267,5 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
   } else { start(); }
 })();
 
+
+/* build-marker: edara-sysstatus-2026-12-22 */
