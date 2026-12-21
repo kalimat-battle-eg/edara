@@ -3644,16 +3644,21 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       });
   }
 
+  /* الأمثلة التجريبية (sample: true) مش بيانات حقيقية: مش بترحّل ومش بتتحسب */
+  function realRows(arr) {
+    return (arr || []).filter(function (r) { return r && !r.sample; });
+  }
+
   function hasLocalData() {
     var DB = App.DB();
     return ['students', 'teachers', 'groups', 'attendance', 'payments', 'hifz', 'plans',
       'complaints', 'makeup', 'initialAssessments', 'parentLogs', 'certificates']
-      .some(function (t) { return (DB[t] || []).length > 0; });
+      .some(function (t) { return realRows(DB[t]).length > 0; });
   }
 
   function localPayload() {
     var DB = App.DB(), out = {};
-    CLOUD_TABLES.forEach(function (t) { out[t] = DB[t] || []; });
+    CLOUD_TABLES.forEach(function (t) { out[t] = realRows(DB[t]); });
     return out;
   }
 
@@ -3663,6 +3668,8 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       var serverHas = r.status === 200 && r.data.tables &&
         CLOUD_TABLES.some(function (t) { return (r.data.tables[t] || []).length > 0; });
       var localHas = hasLocalData();
+      var samplesOnly = !localHas && !!(App.DB().students || []).concat(App.DB().teachers || []).concat(App.DB().groups || []).some(function (r) { return r && r.sample; });
+      if (samplesOnly) return pull(true);
       if (!serverHas && localHas) {
         return migrate(localPayload()).then(function () { return pull(false); });
       }
@@ -3781,7 +3788,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     var payload = {};
     var allowed = WRITE_BY_ROLE[role()] || [];
     CLOUD_TABLES.forEach(function (t) {
-      if (allowed.indexOf(t) > -1 && Array.isArray(DB[t])) payload[t] = DB[t];
+      if (allowed.indexOf(t) > -1 && Array.isArray(DB[t])) payload[t] = realRows(DB[t]);
     });
     state.busy = true;
     return request('/api/push', { method: 'POST', body: { tables: payload } })
@@ -3998,7 +4005,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
   function migrate(localTables) {
     var payload = {};
     Object.keys(localTables).forEach(function (t) {
-      if (CLOUD_TABLES.indexOf(t) > -1 && Array.isArray(localTables[t])) payload[t] = localTables[t];
+      if (CLOUD_TABLES.indexOf(t) > -1 && Array.isArray(localTables[t])) payload[t] = realRows(localTables[t]);
     });
     return request('/api/push', { method: 'POST', body: { tables: payload } }).then(function (r) {
       return request('/api/data').then(function (after) {
@@ -4053,7 +4060,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     apiBase: apiBase, cfg: cfg,
     login: login, logout: logout, pull: pull, pushNow: pushNow,
     schedulePush: schedulePush, loadSession: loadSession, clearSession: clearSession,
-    renderLogin: renderLogin, renderUsers: renderUsers, migrate: migrate, mergeRows: mergeRows,
+    renderLogin: renderLogin, renderUsers: renderUsers, migrate: migrate, mergeRows: mergeRows, realRows: realRows,
     downloadServerBackup: downloadServerBackup,
     canSee: canSee, applyRoleToNav: applyRoleToNav,
     request: request
@@ -4283,4 +4290,4 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
 })();
 
 
-/* build-marker: edara-sysstatus-2026-12-22b */
+/* build-marker: edara-sysstatus-2026-12-22c */
