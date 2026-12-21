@@ -406,20 +406,52 @@ export default {
       if (path === '/api/push' && request.method === 'POST') {
         const body = await request.json().catch(() => null);
         if (!body || typeof body.tables !== 'object') return json({ error: 'bad_body' }, 400, origin);
-        /* ١) الشواهد (deletions) الأول: الحذف بيتسجل قبل أي إضافة */
+        const all = await loadAll(env);
+        const ctx = teacherScope(user, all.students);
+
+        /* ١) الشواهد (deletions): تحقق كامل من الصلاحية قبل أي حذف.
+              أي شاهد واحد غير مسموح → الطلب كله يترفض (403) ومفيش أي تغيير. */
         const dels = Array.isArray(body.tables.deletions) ? body.tables.deletions : [];
+        const byTable = {};
+        dels.forEach(d => {
+          if (d && d.tbl) { (byTable[d.tbl] = byTable[d.tbl] || []).push(d); }
+        });
+        for (const tbl of Object.keys(byTable)) {
+          if (!TABLES.includes(tbl) || tbl === 'deletions') {
+            return json({ error: 'forbidden', reason: 'unknown_table', tbl }, 403, origin);
+          }
+          if (!writeAllowed(user, tbl)) {
+            return json({ error: 'forbidden', reason: 'role_cannot_delete_table', tbl }, 403, origin);
+          }
+          const rows = byTable[tbl];
+          for (const d of rows) {
+            if (!d || !d.rowId) return json({ error: 'bad_request', reason: 'missing_row_id' }, 400, origin);
+            const existing = await env.DB.prepare('SELECT body FROM records WHERE tbl = ? AND id = ?').bind(tbl, d.rowId).first();
+            if (existing) {
+              const row = safeJSON(existing.body, null) || { id: d.rowId };
+              const chk = writeAllowedRow(user, tbl, row, ctx);
+              if (!chk.ok) {
+                return json({ error: 'forbidden', reason: chk.reason || 'out_of_scope', tbl, id: d.rowId }, 403, origin);
+              }
+            } else if (user.role !== 'owner' && user.role !== 'supervisor') {
+              /* السجل مش موجود: الحذف مسموح بس للأدوار اللي بتكتب الجدول بالكامل */
+              return json({ error: 'forbidden', reason: 'cannot_delete_missing_row', tbl, id: d.rowId }, 403, origin);
+            }
+          }
+        }
+
+        /* ٢) تنفيذ الحذف بعد التحقق */
         let delCount = 0;
-        for (const d of dels) {
-          if (!d || !d.tbl || !d.rowId) continue;
-          await env.DB.prepare('DELETE FROM records WHERE tbl = ? AND id = ?').bind(d.tbl, d.rowId).run();
-          await upsertRow(env, 'deletions', d);
-          delCount++;
+        for (const tbl of Object.keys(byTable)) {
+          for (const d of byTable[tbl]) {
+            await env.DB.prepare('DELETE FROM records WHERE tbl = ? AND id = ?').bind(tbl, d.rowId).run();
+            await upsertRow(env, 'deletions', { id: d.id || ('del-' + tbl + '-' + d.rowId), tbl: tbl, rowId: d.rowId, at: d.at || nowISO() });
+            delCount++;
+          }
         }
         const tombRows = await loadTable(env, 'deletions');
         const tomb = new Set(tombRows.map(d => d.tbl + '|' + d.rowId));
 
-        const all = await loadAll(env);
-        const ctx = teacherScope(user, all.students);
         const counts = {};
         if (delCount) counts.deletions = delCount;
         const rejected = [];
