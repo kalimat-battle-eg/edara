@@ -377,8 +377,14 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     if (tl) tl.textContent = prettyDate(todayISO());
     document.querySelectorAll('[data-route]').forEach(function (b) {
       b.addEventListener('click', function () {
+        var r = b.getAttribute('data-route');
         closeSheet();
-        route(b.getAttribute('data-route'));
+        if (r === 'logout') {
+          if (window.Cloud && Cloud.isLoggedIn()) Cloud.logout();
+          else App.toast('مش مسجّل دخول');
+          return;
+        }
+        route(r);
       });
     });
     var mb = document.getElementById('moreBtn');
