@@ -3933,9 +3933,13 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       html += '<div class="list">';
       users.forEach(function (u) {
         var roleName = { owner: 'صاحبة الأكاديمية', supervisor: 'مشرفة', teacher: 'معلمة', accountant: 'محاسبة' }[u.role] || u.role;
+        var self = state.user && state.user.id === u.id;
         html += '<div class="row"><div class="row-main"><div><div class="row-title">' + App.esc(u.name || u.username) + '</div>' +
           '<div class="row-meta"><span dir="ltr">' + App.esc(u.username) + '</span><span>' + roleName + '</span>' +
-          (u.active ? '' : '<span>موقوف</span>') + '</div></div></div></div>';
+          (u.active ? '' : '<span>موقوف</span>') + '</div></div></div>' +
+          (self ? '<span class="mini">حسابك</span>' :
+            '<button class="icon-btn danger" data-deluser="' + App.esc(u.id) + '" aria-label="حذف الحساب">🗑</button>') +
+          '</div>';
       });
       html += '</div>';
 
@@ -3949,6 +3953,17 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
 
       root.innerHTML = html;
       loadSystemPanels(root);
+      root.querySelectorAll('[data-deluser]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var uid = b.getAttribute('data-deluser');
+          App.confirmBox('حذف الحساب ده نهائيًا؟ الجلسات المفتوحة بتاعته هتتقفل.', function () {
+            request('/api/users/delete', { method: 'POST', body: { userId: uid } }).then(function (res) {
+              App.toast(res.status === 200 ? 'اتحذف الحساب' : 'تعذّر الحذف');
+              renderUsers(root);
+            });
+          }, 'احذفي الحساب');
+        });
+      });
       root.querySelector('#uSave').addEventListener('click', function () {
         var body = {
           username: root.querySelector('#uName').value.trim(),
@@ -4268,4 +4283,4 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
 })();
 
 
-/* build-marker: edara-sysstatus-2026-12-22 */
+/* build-marker: edara-sysstatus-2026-12-22b */
