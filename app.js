@@ -63,6 +63,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
 
   function afterLogin() {
     if (window.Cloud) Cloud.applyRoleToNav();
+    if (window.applyStorageNote) window.applyStorageNote();
     if (!App._booted) { boot(); return; }
     route('home');
   }
@@ -3395,8 +3396,18 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       ['تقييمات الطلاب', DB.studentEvals.length], ['المدفوعات', DB.payments.length]
     ];
 
+    var cloudOn = !!(window.Cloud && Cloud.isEnabled() && Cloud.isLoggedIn());
     var html = '<div class="page-head"><div><div class="page-title">النسخ الاحتياطي</div>' +
-      '<div class="page-sub">البيانات محفوظة على هذا الجهاز — خدي نسخة كل فترة</div></div></div>';
+      '<div class="page-sub">' + (cloudOn
+        ? 'البيانات محفوظة على السيرفر — خدي نسخة كل فترة'
+        : 'البيانات محفوظة على هذا الجهاز — خدي نسخة كل فترة') + '</div></div></div>';
+
+    if (cloudOn && Cloud.role() === 'owner') {
+      html += '<div class="card" style="margin-bottom:12px;border-color:#8fc4a9;background:#f4fbf7">' +
+        '<div class="section-title" style="margin-bottom:8px">نسخة كاملة من السيرفر</div>' +
+        '<p class="small muted" style="margin-bottom:10px">ملف JSON فيه كل الجداول من قاعدة البيانات على السيرفر (طلاب، معلمات، مجموعات، حضور، تقييمات، مدفوعات، حفظ، خطط، شكاوى، تعويض، تقييم أولي، أولياء أمور، شهادات).</p>' +
+        '<button class="btn btn-primary btn-block" id="expServer">تنزيل نسخة السيرفر (JSON)</button></div>';
+    }
 
     html += '<div class="card" style="margin-bottom:12px"><div class="section-title" style="margin-bottom:8px">اللي عندك دلوقتي</div>' +
       counts.map(function (c) { return '<div class="kv"><span>' + c[0] + '</span><b>' + c[1] + '</b></div>'; }).join('') +
@@ -3417,6 +3428,9 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
       '<button class="btn btn-danger btn-block" id="wipeBtn">مسح كل البيانات</button></div>';
 
     root.innerHTML = html;
+
+    var es = root.querySelector('#expServer');
+    if (es) es.addEventListener('click', function () { Cloud.downloadServerBackup(); });
 
     root.querySelector('#expJson').addEventListener('click', function () {
       var data = JSON.stringify(App.DB(), null, 2);
@@ -3607,8 +3621,13 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     return request('/api/login', { method: 'POST', body: { username: username, password: password } })
       .then(function (r) {
         if (r.status !== 200 || !r.data.token) {
-          state.error = r.data && r.data.error === 'bad_credentials' ? 'اليوزر أو الباسورد غلط'
-            : (r.status === 0 ? 'مفيش اتصال بالخادم — اتأكدي من الإنترنت' : 'تعذّر الدخول، جرّبي تاني');
+          var d = r.data || {};
+          if (r.status === 0) state.error = 'مفيش اتصال بالخادم — اتأكدي من الإنترنت';
+          else if (d.error === 'locked') {
+            state.error = 'محاولات دخول كتير على الحساب ده. استني ' + (d.retryAfter || 60) + ' ثانية وحاولي تاني.';
+          } else if (d.error === 'bad_credentials') {
+            state.error = 'اليوزر أو الباسورد غلط' + (d.attempts ? ' (محاولة ' + d.attempts + ' من 5)' : '');
+          } else state.error = 'تعذّر الدخول، جرّبي تاني';
           return false;
         }
         state.token = r.data.token;
@@ -3809,6 +3828,19 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     });
   }
 
+  /* ---------- نسخة احتياطية من السيرفر ---------- */
+  function downloadServerBackup() {
+    return request('/api/backup').then(function (r) {
+      if (r.status !== 200 || !r.data || !r.data.tables) {
+        App.toast(r.status === 403 ? 'النسخة من السيرفر للمالكة بس' : 'تعذّر تنزيل النسخة');
+        return false;
+      }
+      App.download('edara-server-backup-' + App.todayISO() + '.json', JSON.stringify(r.data, null, 2), 'application/json');
+      App.toast('تم تنزيل نسخة السيرفر');
+      return true;
+    });
+  }
+
   /* ---------- ترحيل البيانات المحلية للسيرفر ---------- */
   function migrate(localTables) {
     var payload = {};
@@ -3869,6 +3901,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     login: login, logout: logout, pull: pull, pushNow: pushNow,
     schedulePush: schedulePush, loadSession: loadSession, clearSession: clearSession,
     renderLogin: renderLogin, renderUsers: renderUsers, migrate: migrate,
+    downloadServerBackup: downloadServerBackup,
     canSee: canSee, applyRoleToNav: applyRoleToNav,
     request: request
   };
@@ -4034,6 +4067,16 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
   function applyBrand() {
     var el = document.getElementById('brandTitle');
     if (el) el.textContent = App.academyName();
+    applyStorageNote();
+  }
+
+  function applyStorageNote() {
+    var f = document.getElementById('footerStorage');
+    if (!f) return;
+    var cloud = !!(window.Cloud && Cloud.isEnabled() && Cloud.isLoggedIn());
+    f.textContent = cloud
+      ? 'البيانات محفوظة على السيرفر وتظهر من أي جهاز'
+      : 'البيانات محفوظة على هذا الجهاز';
   }
 
   function start() {
@@ -4049,11 +4092,14 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     App.boot();
     if (window.Cloud) {
       Cloud.applyRoleToNav();
+      applyStorageNote();
       if (Cloud.isEnabled() && Cloud.isLoggedIn()) {
         Cloud.pull(true).then(function (ok) { if (ok) App.rerender(); });
       }
     }
   }
+
+  window.applyStorageNote = applyStorageNote;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', start);
