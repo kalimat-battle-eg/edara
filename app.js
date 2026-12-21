@@ -64,7 +64,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
   function afterLogin() {
     if (window.Cloud) Cloud.applyRoleToNav();
     if (window.applyStorageNote) window.applyStorageNote();
-    if (!App._booted) { boot(); return; }
+    if (!App._booted) { boot(); if (window.applyStorageNote) window.applyStorageNote(); return; }
     route('home');
   }
 
@@ -390,6 +390,7 @@ window.SURAHS = ['الفاتحة','البقرة','آل عمران','النساء
     });
     route('home');
     App._booted = true;
+    if (window.applyStorageNote) window.applyStorageNote();
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').catch(function () {});
     }
